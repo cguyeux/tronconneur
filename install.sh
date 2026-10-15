@@ -43,7 +43,7 @@ telecharger() {
     # dépôt privé : passer par l'API pour chaque actif
     api="https://api.github.com/repos/$DEPOT/releases/tags/v$VERSION"
     liste=$(curl -fsSL -H "Authorization: Bearer $GITHUB_TOKEN" "$api") || echec "version v$VERSION introuvable sur $DEPOT (ou jeton refusé)"
-    for nom in $(printf '%s' "$liste" | grep -o '"name": *"[^"]*"' | sed 's/.*: *"//; s/"$//'); do
+    for nom in $(printf '%s' "$liste" | grep -o '"name": *"[^"]*"' | sed 's/.*: *"//; s/"$//' | grep -E "^(tronconneur-$VERSION\.tar\.gz\.part|SHA256SUMS$)"); do
       id=$(printf '%s' "$liste" | tr -d '\n' | sed "s/.*\"id\": *\([0-9]*\),[^{]*\"name\": *\"$nom\".*/\1/")
       dire "téléchargement de $nom…"
       curl -fL -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/octet-stream" \
@@ -58,8 +58,6 @@ telecharger() {
   fi
   (cd "$tmp" && sha256sum -c SHA256SUMS >/dev/null) || echec "empreintes SHA256 fausses : téléchargement corrompu"
   dire "empreintes vérifiées"
-  IMAGE_FICHIER="$tmp/image.tar.gz"
-  cat "$tmp"/tronconneur-"$VERSION".tar.gz.part* > "$IMAGE_FICHIER"
 }
 
 charger() {
@@ -67,11 +65,15 @@ charger() {
     dire "image $IMAGE déjà présente"
     return
   fi
-  [ -n "${IMAGE_FICHIER:-}" ] || telecharger
   dire "chargement de l'image dans Docker (quelques minutes)…"
-  docker load -i "$IMAGE_FICHIER" >/dev/null
+  if [ -n "${IMAGE_FICHIER:-}" ]; then
+    docker load -i "$IMAGE_FICHIER" >/dev/null
+  else
+    telecharger
+    cat "$tmp"/tronconneur-"$VERSION".tar.gz.part* | docker load >/dev/null     # recollage à la volée, sans copie
+    rm -rf "$tmp"
+  fi
   docker image inspect "$IMAGE" >/dev/null 2>&1 || echec "le fichier chargé ne contient pas $IMAGE"
-  [ -n "${tmp:-}" ] && rm -rf "$tmp"
   dire "image $IMAGE chargée"
 }
 
