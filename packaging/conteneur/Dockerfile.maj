@@ -1,0 +1,16 @@
+# Mise à jour du SEUL code de l'outil par-dessus une image déjà construite (modèles et runtime inchangés) :
+# évite de rediffuser 3 Go de contexte pour un correctif. Contexte de build = le dossier `src/` du dépôt.
+#   docker build -f packaging/conteneur/Dockerfile.maj --build-arg BASE=tronconneur:0.2.0 --build-arg VERSION=0.3.0a1 -t tronconneur:0.3.0a1 src/
+# L'image obtenue dépend de BASE par ses couches ; `docker save` les emporte toutes.
+ARG BASE=tronconneur-sdis01:0.2.0
+FROM ${BASE}
+ARG VERSION
+LABEL org.opencontainers.image.version="${VERSION}"
+USER root
+COPY --chown=root:root tronconneur/ /opt/tronconneur/app/tronconneur/
+ENV TRONCONNEUR_RACINES=/donnees \
+    TRONCONNEUR_SOURCE_DEFAUT=/donnees/source \
+    TRONCONNEUR_CIBLE_DEFAUT=/donnees/cible/passe-1
+USER tronc
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+  CMD ["/opt/tronconneur/python/bin/python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8765/lancement.html', timeout=4)"]

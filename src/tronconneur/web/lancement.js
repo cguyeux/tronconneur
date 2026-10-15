@@ -1,0 +1,194 @@
+// Page de lancement : réglages, explorateur de dossiers, suivi de la progression.
+let CAT = null;
+const $ = (id) => document.getElementById(id);
+const ETAPES = ["lid", "vad", "diarisation", "asr", "identifiants"];
+
+function mode() { return document.querySelector("input[name=mode]:checked").value; }
+function decoupage() { return document.querySelector("input[name=decoupage]:checked").value; }
+
+function remplirSelects() {
+  const m = mode();
+  const notes = [];
+  for (const e of ETAPES) {
+    const s = $(e), avant = s.value;
+    s.innerHTML = "";
+    for (const o of CAT.etapes[e][m]) {
+      const op = el("option", { value: o.id, disabled: !o.dispo }, `${o.rang}. ${o.libelle}${o.dispo ? "" : " (non installé)"}`);
+      s.append(op);
+    }
+    const ids = CAT.etapes[e][m].filter((o) => o.dispo).map((o) => o.id);
+    s.value = ids.includes(avant) ? avant : (CAT.defauts[m][e] || "");
+    const choisi = CAT.etapes[e][m].find((o) => o.id === s.value);
+    if (choisi && choisi.note) notes.push(`${choisi.libelle} : ${choisi.note}`);
+  }
+  $("notes-options").textContent = notes.join(" · ");
+  const d = decoupage();
+  $("ligne-vad").hidden = d === "diarisation";
+  $("ligne-diarisation").hidden = d === "vad";
+}
+
+async function init() {
+  CAT = await api("/api/catalogue");
+  $("version").textContent = `version ${CAT.version} · ${{ linux: "Linux", win32: "Windows", darwin: "macOS" }[CAT.plateforme] || CAT.plateforme}`;
+  const gpu = CAT.modes.gpu;
+  const radioGpu = document.querySelector("input[name=mode][value=gpu]");
+  radioGpu.disabled = !gpu.dispo;
+  $("info-gpu").textContent = gpu.dispo ? `GPU détecté : ${gpu.motif}.` : `Mode GPU indisponible : ${gpu.motif}.`;
+  for (const [code, nom] of Object.entries(CAT.langues)) {
+    $("langues").append(el("label", {}, el("input", { type: "checkbox", value: code, checked: CAT.langues_defaut.includes(code) }), `${nom} (${code})`));
+  }
+  for (const [code, desc] of Object.entries(CAT.categories)) {
+    $("categories").append(el("label", {}, el("input", { type: "checkbox", value: code, checked: CAT.categories_defaut.includes(code) }),
+      el("span", {}, code, el("small", {}, desc))));
+  }
+  document.querySelectorAll("input[name=mode], input[name=decoupage]").forEach((r) => r.addEventListener("change", remplirSelects));
+  ETAPES.forEach((e) => $(e).addEventListener("change", remplirSelects));
+  restaurer();
+  const dd = CAT.dossiers_defaut || {};                           // page vierge : dossiers proposés par le serveur (conteneur)
+  if (!$("source").value && dd.source) $("source").value = dd.source;
+  if (!$("cible").value && dd.cible) $("cible").value = dd.cible;
+  remplirSelects();
+  if (CAT.derniere_cible) {
+    $("lien-validation").hidden = false;
+    $("lien-validation").href = lienValidation(CAT.derniere_cible);
+  }
+  if (CAT.en_cours) { afficherProgression(); suivre(); }
+}
+
+function lienValidation(cible) { return `validation.html?t=${encodeURIComponent(JETON)}&cible=${encodeURIComponent(cible)}`; }
+
+function config() {
+  const coches = (id) => [...document.querySelectorAll(`#${id} input:checked`)].map((i) => i.value);
+  return {
+    source: $("source").value.trim(), cible: $("cible").value.trim(), mode: mode(), decoupage: decoupage(),
+    lid: $("lid").value, vad: $("vad").value, diarisation: $("diarisation").value, asr: $("asr").value,
+    identifiants: $("identifiants").value, langues: coches("langues"), categories: coches("categories"),
+    lid_par_troncon: $("lid_par_troncon").checked, format: $("format").value, seuil_confiance: parseFloat($("seuil").value),
+    beam_size: parseInt($("beam_size").value, 10),
+  };
+}
+
+// ---------- mémoire des réglages (navigateur local seulement) ----------
+const CLE_MEMOIRE = "tronconneur.reglages";
+function sauver(c) { try { localStorage.setItem(CLE_MEMOIRE, JSON.stringify(c)); } catch (e) { /* stockage indisponible */ } }
+function restaurer() {
+  let c;
+  try { c = JSON.parse(localStorage.getItem(CLE_MEMOIRE) || "null"); } catch (e) { c = null; }
+  if (!c) return;
+  const radio = (nom, v) => { const r = document.querySelector(`input[name=${nom}][value="${v}"]`); if (r && !r.disabled) r.checked = true; };
+  if (c.source) $("source").value = c.source;
+  if (c.cible) $("cible").value = c.cible;
+  if (c.mode) radio("mode", c.mode);
+  if (c.decoupage) radio("decoupage", c.decoupage);
+  for (const e of ETAPES) if (c[e]) $(e).value = c[e];               // remplirSelects() retombe sur le défaut si indisponible
+  if (Array.isArray(c.langues)) document.querySelectorAll("#langues input").forEach((i) => { i.checked = c.langues.includes(i.value); });
+  if (Array.isArray(c.categories)) document.querySelectorAll("#categories input").forEach((i) => { i.checked = c.categories.includes(i.value); });
+  if (typeof c.lid_par_troncon === "boolean") $("lid_par_troncon").checked = c.lid_par_troncon;
+  if (c.format) $("format").value = c.format;
+  if (typeof c.seuil_confiance === "number") $("seuil").value = c.seuil_confiance;
+  if (c.beam_size) $("beam_size").value = String(c.beam_size);
+}
+
+$("go").addEventListener("click", async () => {
+  $("erreur").hidden = true;
+  try {
+    const c = config();
+    if (!c.source || !c.cible) throw new Error("Choisir un répertoire source et un répertoire cible.");
+    if (!c.langues.length) throw new Error("Cocher au moins une langue.");
+    if (!(c.seuil_confiance >= 0 && c.seuil_confiance <= 1)) throw new Error("La confiance minimale doit être un nombre entre 0 et 1.");
+    await api("/api/lancer", c);
+    sauver(c);
+    afficherProgression();
+    suivre();
+  } catch (e) {
+    $("erreur").textContent = e.message;
+    $("erreur").hidden = false;
+  }
+});
+
+function afficherProgression() {
+  $("formulaire").hidden = true;
+  $("progression").hidden = false;
+  $("retour").hidden = true;
+  $("ouvrir-validation").hidden = true;
+  $("arreter").hidden = false;
+  $("p-erreur").hidden = true;
+}
+
+let minuterie = null;
+function suivre() {
+  clearInterval(minuterie);
+  const tic = async () => {
+    let s;
+    try { s = await api("/api/etat"); } catch (e) { return; }
+    $("p-etape").textContent = `${s.etape} / ${s.n_etapes}`;
+    $("p-global").textContent = `${Math.floor(s.pct_global)} %`;
+    $("p-barre").style.width = `${s.pct_global}%`;
+    $("p-barre-etape").style.width = `${s.pct_etape}%`;
+    $("p-etape-libelle").textContent = s.etape_libelle;
+    $("p-fichier").textContent = s.fichier ? `— ${s.fichier}` : "";
+    $("p-ecoule").textContent = duree(s.ecoule_s);
+    $("p-restant").textContent = s.restant_s === null ? "–" : duree(s.restant_s);
+    const j = $("p-journal");
+    const enBas = j.scrollTop + j.clientHeight >= j.scrollHeight - 5;
+    j.textContent = s.journal.join("\n");
+    if (enBas) j.scrollTop = j.scrollHeight;
+    if (s.statut === "termine") {
+      clearInterval(minuterie);
+      $("p-titre").textContent = "Traitement terminé";
+      $("arreter").hidden = true;
+      $("ouvrir-validation").hidden = false;
+      $("ouvrir-validation").onclick = () => { location.href = lienValidation(s.cible); };
+      setTimeout(() => { location.href = lienValidation(s.cible); }, 1500);   // la page de validation s'ouvre d'elle-même
+    } else if (s.statut === "erreur" || s.statut === "arrete") {
+      clearInterval(minuterie);
+      $("p-titre").textContent = s.statut === "erreur" ? "Traitement interrompu par une erreur" : "Traitement arrêté";
+      if (s.erreur) { $("p-erreur").textContent = s.erreur; $("p-erreur").hidden = false; }
+      $("arreter").hidden = true;
+      $("retour").hidden = false;
+    }
+  };
+  tic();
+  minuterie = setInterval(tic, 1000);
+}
+
+$("arreter").addEventListener("click", () => api("/api/arreter", {}));
+$("retour").addEventListener("click", () => { $("progression").hidden = true; $("formulaire").hidden = false; });
+
+// ---------- explorateur de dossiers ----------
+let exCible = null, exChemin = null;
+document.querySelectorAll("[data-parcourir]").forEach((b) => b.addEventListener("click", () => {
+  exCible = b.dataset.parcourir;
+  $("ex-titre").textContent = exCible === "source" ? "Répertoire des appels à traiter" : "Répertoire des résultats";
+  ouvrirDossier($(exCible).value.trim() || "");
+  $("explorateur").showModal();
+}));
+
+async function ouvrirDossier(chemin) {
+  let d;
+  try { d = await api(`/api/ls?chemin=${encodeURIComponent(chemin)}`); }
+  catch (e) { d = await api("/api/ls?chemin="); d.erreur = e.message; }
+  $("ex-racines").innerHTML = "";
+  for (const r of d.racines) $("ex-racines").append(el("button", { onclick: () => ouvrirDossier(r.chemin) }, r.nom));
+  const liste = $("ex-liste");
+  liste.innerHTML = "";
+  if (d.erreur) liste.append(el("div", { class: "erreur" }, d.erreur));
+  exChemin = d.chemin || null;
+  $("ex-chemin").textContent = exChemin || "choisir un point de départ";
+  $("ex-audio").textContent = exChemin ? `${d.n_audio} fichier(s) audio ici${d.existe_manifeste ? " · contient déjà un traitement" : ""}` : "";
+  $("ex-remonter").disabled = !d.parent;
+  $("ex-remonter").onclick = () => ouvrirDossier(d.parent);
+  for (const s of d.dossiers || []) liste.append(el("div", { class: "dossier", onclick: () => ouvrirDossier(s.chemin) }, "📁 " + s.nom));
+  if (exChemin && !(d.dossiers || []).length) liste.append(el("p", { class: "note" }, "Aucun sous-répertoire."));
+  $("ex-choisir").disabled = !exChemin;
+}
+$("ex-annuler").addEventListener("click", () => $("explorateur").close());
+$("ex-choisir").addEventListener("click", () => {
+  if (exChemin) {
+    $(exCible).value = exChemin;
+    if (exCible === "source") $("info-source").textContent = $("ex-audio").textContent;
+  }
+  $("explorateur").close();
+});
+
+init().catch((e) => { $("erreur").textContent = e.message; $("erreur").hidden = false; });

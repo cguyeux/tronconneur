@@ -1,0 +1,16 @@
+# Tests de l'outil sur Linux à chaque poussée. La construction des runtimes Windows et macOS, prévue à l'origine,
+# est en sommeil depuis le recadrage du 2026-10-15 (livraison en conteneur Debian seulement) : voir packaging/conteneur/.
+name: tests
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync
+      - run: uv run pytest -q

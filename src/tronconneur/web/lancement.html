@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tronçonneur d'appels</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>Tronçonneur d'appels d'urgence</h1>
+  <span class="sous" id="version"></span>
+  <span class="sous">Tout se fait sur cet ordinateur, sans connexion Internet.</span>
+</header>
+<main>
+<div id="formulaire">
+  <section class="carte">
+    <h2>1. Répertoires</h2>
+    <div class="ligne"><label class="titre" for="source">Appels à traiter (source)</label>
+      <input type="text" id="source" placeholder="répertoire contenant des fichiers .wav, .mp3…">
+      <button data-parcourir="source">Parcourir…</button></div>
+    <div class="ligne note" id="info-source"></div>
+    <div class="ligne"><label class="titre" for="cible">Résultats (cible)</label>
+      <input type="text" id="cible" placeholder="répertoire vide ou nouveau">
+      <button data-parcourir="cible">Parcourir…</button></div>
+    <div class="ligne note">La cible doit être vide ou ne pas exister ; elle sera créée. Relancer sur la même cible avec les mêmes réglages reprend un traitement interrompu ; relancer en ne changeant que la détection des identifiants (section 5) recalcule le tri sans retranscrire et déplace les tronçons concernés.</div>
+  </section>
+
+  <section class="carte">
+    <h2>2. Mode de calcul</h2>
+    <label class="choix"><input type="radio" name="mode" value="portable" checked> Ordinateur portable (processeur)</label>
+    <label class="choix"><input type="radio" name="mode" value="gpu"> Carte graphique NVIDIA (GPU)</label>
+    <div class="note" id="info-gpu"></div>
+  </section>
+
+  <section class="carte">
+    <h2>3. Modèles par étape</h2>
+    <p class="note">Dans chaque liste, les modèles sont rangés par qualité <em>attendue</em>, la meilleure en tête. Cet ordre vient de la littérature et du banc d'essai IAppels ; il n'a pas été mesuré sur vos appels.</p>
+    <div class="ligne"><label class="titre" for="lid">Identification de la langue</label><select id="lid"></select></div>
+    <div class="ligne"><span class="titre" style="min-width:170px;font-weight:600">Découpage</span>
+      <label class="choix"><input type="radio" name="decoupage" value="vad" checked> Détection de parole (VAD)</label>
+      <label class="choix"><input type="radio" name="decoupage" value="diarisation"> Changements de locuteur (diarisation)</label>
+      <label class="choix"><input type="radio" name="decoupage" value="les_deux"> Les deux</label></div>
+    <div class="ligne" id="ligne-vad"><label class="titre" for="vad">Détection de parole</label><select id="vad"></select></div>
+    <div class="ligne" id="ligne-diarisation"><label class="titre" for="diarisation">Diarisation</label><select id="diarisation"></select></div>
+    <div class="ligne"><label class="titre" for="asr">Transcription</label><select id="asr"></select></div>
+    <div class="ligne"><label class="titre" for="beam_size">Décodage</label>
+      <select id="beam_size"><option value="5">qualité (faisceau de 5 hypothèses, défaut)</option><option value="1">rapide (une seule hypothèse, un peu moins exact)</option></select></div>
+    <div class="ligne"><label class="titre" for="identifiants">Détection des identifiants</label><select id="identifiants"></select></div>
+    <div class="ligne note" id="notes-options"></div>
+  </section>
+
+  <section class="carte">
+    <h2>4. Langues reconnues</h2>
+    <div class="grille" id="langues"></div>
+    <p class="note">Un appel dont la langue n'est pas reconnue avec assez de confiance va dans le dossier <code>autre</code>.</p>
+    <label class="choix"><input type="checkbox" id="lid_par_troncon"> Vérifier aussi la langue de chaque tronçon (appels mélangeant deux langues, par exemple un opérateur francophone et un appelant étranger ; plus lent)</label>
+  </section>
+
+  <section class="carte">
+    <h2>5. Ce qui rend un tronçon non anonyme</h2>
+    <p class="note">Tout tronçon où l'une des catégories cochées est détectée est écarté en entier. Un tronçon mal transcrit (confiance trop basse, texte vide ou douteux) est écarté aussi, car on ne peut pas y vérifier l'absence d'identifiant.</p>
+    <div class="grille" id="categories"></div>
+    <p class="note">« Maladies » et « communes » sont décochées par défaut : en secours à personne, presque chaque phrase en contient, et les cocher viderait le corpus.</p>
+    <div class="ligne"><label class="titre" for="seuil">Confiance minimale de la transcription</label>
+      <input type="number" id="seuil" min="0" max="1" step="0.05" value="0.55"></div>
+    <div class="ligne"><label class="titre" for="format">Format des tronçons</label>
+      <select id="format"><option value="source">comme le fichier d'origine (wav ou mp3)</option><option value="wav">wav</option><option value="mp3">mp3</option></select></div>
+  </section>
+
+  <div class="erreur" id="erreur" hidden></div>
+  <div class="ligne"><button class="principal" id="go">Go</button>
+    <a href="#" id="lien-validation" hidden>Reprendre la validation du dernier traitement</a></div>
+</div>
+
+<section class="carte" id="progression" hidden>
+  <h2 id="p-titre">Traitement en cours</h2>
+  <div class="chiffres">
+    <div><span class="note">Étape</span><b id="p-etape">–</b></div>
+    <div><span class="note">Avancement global</span><b id="p-global">0 %</b></div>
+    <div><span class="note">Écoulé</span><b id="p-ecoule">–</b></div>
+    <div><span class="note">Restant estimé</span><b id="p-restant">–</b></div>
+  </div>
+  <div class="barre"><div id="p-barre"></div></div>
+  <p class="note" style="margin:10px 0 4px"><span id="p-etape-libelle"></span> <span id="p-fichier"></span></p>
+  <div class="barre fine"><div id="p-barre-etape"></div></div>
+  <div class="erreur" id="p-erreur" hidden></div>
+  <pre class="journal" id="p-journal"></pre>
+  <div class="ligne" style="margin-top:10px"><button id="arreter">Arrêter</button>
+    <button id="retour" hidden>Revenir aux réglages</button>
+    <button class="principal" id="ouvrir-validation" hidden>Ouvrir la validation</button></div>
+</section>
+</main>
+
+<dialog id="explorateur">
+  <div class="tete"><b id="ex-titre">Choisir un répertoire</b><div class="note" id="ex-chemin"></div></div>
+  <div class="corps"><div class="racines" id="ex-racines"></div><div id="ex-liste"></div></div>
+  <div class="pied"><span class="note" id="ex-audio" style="margin-right:auto"></span>
+    <button id="ex-remonter">Remonter</button><button id="ex-annuler">Annuler</button>
+    <button class="principal" id="ex-choisir" style="padding:7px 16px;font-size:15px">Choisir ce répertoire</button></div>
+</dialog>
+<script src="commun.js"></script>
+<script src="lancement.js"></script>
+</body>
+</html>

@@ -1,0 +1,35 @@
+[project]
+name = "tronconneur"
+version = "0.2.0"
+description = "Tronçonneur d'appels d'urgence : identification de langue, découpage, transcription, tri anonymisé et validation humaine, hors ligne"
+requires-python = ">=3.11,<3.14"
+# Exécution sans torch : CTranslate2 (Whisper), ONNX Runtime (Silero, GLiNER, XLM-R), sherpa-onnx (diarisation).
+# Toutes ces bibliothèques publient des roues Linux, Windows et macOS.
+dependencies = [
+  "faster-whisper>=1.1,<2",
+  "onnxruntime>=1.18",
+  "sherpa-onnx>=1.12",
+  # la 1.13 sépare ses bibliothèques natives et sa roue ne déclare pas toujours ce paquet
+  "sherpa-onnx-core>=1.13",
+  "tokenizers>=0.19",
+  "av>=12",
+  "soundfile>=0.12",
+  "numpy>=1.26",
+]
+
+[project.scripts]
+tronconneur = "tronconneur.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[build-system]
+requires = ["uv_build>=0.8,<0.13"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "tronconneur"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

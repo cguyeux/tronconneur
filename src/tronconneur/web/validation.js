@@ -1,0 +1,141 @@
+// Page de validation : écoute des tronçons jugés anonymisés, décision valide / invalide, bascule des fichiers.
+const $ = (id) => document.getElementById(id);
+const CIBLE = PARAMS.get("cible") || "";
+let DONNEES = null, ONGLET = null, COURANT = 0, VISIBLES = [];
+const ECARTES = "__ecartes__";
+
+function audioUrl(t) {
+  return `/audio?t=${encodeURIComponent(JETON)}&cible=${encodeURIComponent(DONNEES.cible)}&f=${encodeURIComponent(t.fichier)}`;
+}
+
+async function charger() {
+  DONNEES = await api(`/api/troncons?cible=${encodeURIComponent(CIBLE)}`);
+  $("cible").textContent = DONNEES.cible;
+  $("dossier-final").textContent = "final/<langue>/";
+  $("retour-lancement").href = `lancement.html?t=${encodeURIComponent(JETON)}`;
+  const langues = [...new Set(DONNEES.troncons.filter((t) => t.statut === "anonymise").map((t) => t.langue))].sort();
+  if (!ONGLET || (ONGLET !== ECARTES && !langues.includes(ONGLET))) ONGLET = langues[0] || ECARTES;
+  const o = $("onglets");
+  o.innerHTML = "";
+  for (const l of langues) {
+    o.append(el("button", { class: ONGLET === l ? "actif" : "", "data-langue": l, onclick: () => { ONGLET = l; COURANT = 0; charger(); } },
+      libelleOnglet(l)));
+  }
+  const nEc = DONNEES.troncons.filter((t) => t.statut !== "anonymise").length;
+  o.append(el("button", { class: ONGLET === ECARTES ? "actif" : "", onclick: () => { ONGLET = ECARTES; COURANT = 0; charger(); } },
+    `Écartés par l'outil (consultation) · ${nEc}`));
+  compter();
+  rendre();
+}
+
+function libelleOnglet(l) {
+  const n = DONNEES.troncons.filter((t) => t.statut === "anonymise" && t.langue === l);
+  return `${DONNEES.langues[l] || l} (${l}) · ${n.filter((t) => !t.validation).length} à écouter / ${n.length}`;
+}
+
+function compter() {
+  document.querySelectorAll("#onglets button[data-langue]").forEach((b) => { b.textContent = libelleOnglet(b.dataset.langue); });
+  const a = DONNEES.troncons.filter((t) => t.statut === "anonymise");
+  const v = a.filter((t) => t.validation === "valide");
+  $("n-attente").textContent = a.filter((t) => !t.validation).length;
+  $("n-valides").textContent = v.length;
+  $("n-invalides").textContent = a.filter((t) => t.validation === "invalide").length;
+  $("d-valides").textContent = duree(v.reduce((s, t) => s + (t.fin - t.debut), 0));
+  $("n-ecartes").textContent = DONNEES.troncons.length - a.length;
+}
+
+function rendre() {
+  const liste = $("liste");
+  liste.innerHTML = "";
+  const ecartes = ONGLET === ECARTES;
+  VISIBLES = DONNEES.troncons.filter((t) => ecartes ? t.statut !== "anonymise" : (t.statut === "anonymise" && t.langue === ONGLET))
+    .filter((t) => ecartes || !$("seulement-attente").checked || !t.validation);
+  if (!VISIBLES.length) {
+    liste.append(el("p", { class: "note" }, ecartes ? "Aucun tronçon écarté." : "Aucun tronçon à afficher dans cet onglet."));
+    return;
+  }
+  COURANT = Math.min(COURANT, VISIBLES.length - 1);
+  VISIBLES.forEach((t, i) => liste.append(carte(t, i, ecartes)));
+  marquerCourant(false);
+}
+
+function carte(t, i, lectureSeule) {
+  const d = (t.fin - t.debut).toFixed(1);
+  const tete = el("div", { class: "tete" },
+    el("span", {}, el("b", {}, t.nom), ` · ${d} s · source x=${t.x}, tronçon ${t.y}`, t.locuteur !== null ? ` · locuteur ${t.locuteur}` : "",
+      t.mixte ? ` · langue de l'appel : ${t.langue_appel}` : ""),
+    el("span", {}, `confiance de transcription ${Math.round(100 * t.confiance)} %`,
+      t.validation ? el("span", { class: "etiquette", style: "margin-left:8px" }, t.validation === "valide" ? "validé" : "invalidé") : ""));
+  const a = el("audio", { controls: true, preload: "none", src: audioUrl(t) });
+  a.addEventListener("play", () => { document.querySelectorAll("audio").forEach((x) => { if (x !== a) x.pause(); }); COURANT = i; marquerCourant(false); });
+  const actions = el("div", { class: "actions" }, a);
+  if (!lectureSeule) {
+    actions.append(
+      el("button", { class: "ok", onclick: () => decider(i, "valide") }, "Valide"),
+      el("button", { class: "ko", onclick: () => decider(i, "invalide") }, "Invalide"),
+      t.validation ? el("button", { onclick: () => decider(i, "annuler") }, "Annuler") : "");
+  }
+  const enfants = [tete, el("div", { class: "texte" }, t.texte || "(transcription vide)"), actions];
+  if (lectureSeule) {
+    const motifs = (t.motifs || []).join(", ");
+    const ents = (t.entites || []).map((e) => `${e.categorie} « ${e.texte} » (${e.source})`).join(" ; ");
+    enfants.push(el("p", { class: "note" }, `Motif : ${motifs}${ents ? " — " + ents : ""} · langue ${t.langue}`));
+  }
+  return el("div", { class: `troncon ${t.validation || ""}`, id: `c-${i}` }, ...enfants);
+}
+
+function marquerCourant(defiler = true) {
+  document.querySelectorAll(".troncon.courant").forEach((c) => c.classList.remove("courant"));
+  const c = $(`c-${COURANT}`);
+  if (c) { c.classList.add("courant"); if (defiler) c.scrollIntoView({ block: "center", behavior: "smooth" }); }
+}
+
+async function decider(i, decision) {
+  const t = VISIBLES[i];
+  if (!t) return;
+  $("erreur").hidden = true;
+  try {
+    const r = await api("/api/decision", { cible: DONNEES.cible, nom: t.nom, decision });
+    t.validation = r.validation;
+    t.fichier = r.fichier;
+    const c = $(`c-${i}`);
+    const neuve = carte(t, i, false);
+    c.replaceWith(neuve);
+    compter();
+    if (decision !== "annuler") suivant(true);
+    else { COURANT = i; marquerCourant(); }
+  } catch (e) {
+    $("erreur").textContent = e.message;
+    $("erreur").hidden = false;
+  }
+}
+
+function audioCourant() { const c = $(`c-${COURANT}`); return c ? c.querySelector("audio") : null; }
+
+function suivant(apresDecision = false) {
+  document.querySelectorAll("audio").forEach((x) => x.pause());
+  let j = COURANT + 1;
+  if (apresDecision && $("seulement-attente").checked === false) {
+    while (j < VISIBLES.length && VISIBLES[j].validation) j++;      // sauter ceux déjà décidés
+  }
+  if (j < VISIBLES.length) {
+    COURANT = j;
+    marquerCourant();
+    if (apresDecision && $("auto").checked) { const a = audioCourant(); if (a) a.play().catch(() => {}); }
+  }
+}
+
+document.addEventListener("keydown", (e) => {
+  if (e.target.tagName === "INPUT" || e.ctrlKey || e.metaKey || e.altKey) return;
+  const k = e.key.toLowerCase();
+  if (k === " ") { e.preventDefault(); const a = audioCourant(); if (a) (a.paused ? a.play() : a.pause()); }
+  else if (k === "v" && ONGLET !== ECARTES) decider(COURANT, "valide");
+  else if (k === "i" && ONGLET !== ECARTES) decider(COURANT, "invalide");
+  else if (k === "u" && ONGLET !== ECARTES) decider(COURANT, "annuler");
+  else if (k === "arrowdown" || k === "j") { e.preventDefault(); suivant(); }
+  else if (k === "arrowup" || k === "k") { e.preventDefault(); if (COURANT > 0) { COURANT--; marquerCourant(); } }
+});
+$("seulement-attente").addEventListener("change", () => { COURANT = 0; rendre(); });
+
+if (!CIBLE) { $("erreur").textContent = "Aucune cible indiquée dans l'adresse."; $("erreur").hidden = false; }
+else charger().catch((e) => { $("erreur").textContent = e.message; $("erreur").hidden = false; });

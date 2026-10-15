@@ -1,0 +1,133 @@
+"""Ligne de commande : `serveur` (défaut, interface web), `run` (traitement sans interface), `redecider` (recalcul du
+tri d'une cible déjà transcrite), `valider`, `modeles`."""
+from __future__ import annotations
+
+import argparse
+import os
+import sys
+
+from . import __version__, catalogue
+
+
+def _modeles(_a) -> int:
+    print(f"Modèles attendus sous {catalogue.racine_modeles()}")
+    for m in catalogue.MODELES.values():
+        print(f"  [{'x' if catalogue.modele_present(m.id) else ' '}] {m.id:32} {m.pack:8} {m.licence:12} {m.libelle}")
+    ok, motif = catalogue.gpu_disponible()
+    print(f"Mode GPU : {'disponible' if ok else 'indisponible'} ({motif})")
+    for e in catalogue.ETAPES:
+        for mode in catalogue.MODES:
+            opts = catalogue.options(e, mode)
+            print(f"  {e:12} {mode:8} " + " > ".join(
+                o.id + ("" if catalogue.option_disponible(o)[0] else " (absent)") for o in opts))
+    return 0
+
+
+def _executer(cfg, threads: int, redecision: bool = False) -> int:
+    from .pipeline import Etat, Pipeline
+    cfg.threads = threads
+    etat = Etat()
+    etat.echo = lambda ligne: print(ligne, flush=True)
+    try:
+        man = Pipeline(cfg, etat, redecision=redecision).executer()
+    except Exception as e:
+        print(f"échec : {e}", file=sys.stderr)
+        return 1
+    s = etat.instantane()
+    n_anon = sum(t["statut"] == "anonymise" for t in man["troncons"])
+    print(f"terminé en {s['ecoule_s']} s : {len(man['troncons'])} tronçons dans {cfg.cible}, {n_anon} anonymisés à valider")
+    return 0
+
+
+def _run(a) -> int:
+    from .pipeline import Config
+    cfg = Config(source=a.source, cible=a.cible, mode=a.mode, decoupage=a.decoupage,
+                 langues=a.langues.split(",") if a.langues else Config.__dataclass_fields__["langues"].default_factory(),
+                 lid_par_troncon=a.lid_par_troncon, format=a.format, seuil_confiance=a.seuil_confiance,
+                 beam_size=a.beam_size)
+    for etape in ("lid", "vad", "diarisation", "asr", "identifiants"):
+        v = getattr(a, etape)
+        if v:
+            setattr(cfg, etape, v)
+        else:
+            dispo = [o for o in catalogue.options(etape, a.mode) if catalogue.option_disponible(o)[0]]
+            if dispo:
+                setattr(cfg, etape, dispo[0].id)
+    if a.categories:
+        cfg.categories = a.categories.split(",")
+    return _executer(cfg, a.threads)
+
+
+def _redecider(a) -> int:
+    """Recalcule le tri d'une cible déjà transcrite avec le détecteur courant et, au choix, d'autres réglages de tri ;
+    déplace les tronçons dont le statut change, révoque les validations devenues indéfendables. Aucune retranscription."""
+    from .pipeline import Config
+    try:
+        cfg = Config.depuis_manifeste(a.cible)
+    except (OSError, KeyError, ValueError) as e:
+        print(f"échec : cible sans manifeste lisible ({e})", file=sys.stderr)
+        return 1
+    if a.identifiants:
+        cfg.identifiants = a.identifiants
+    if a.categories:
+        cfg.categories = a.categories.split(",")
+    if a.seuil_confiance is not None:
+        cfg.seuil_confiance = a.seuil_confiance
+    return _executer(cfg, a.threads, redecision=True)
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(prog="tronconneur", description=f"Tronçonneur d'appels d'urgence {__version__}")
+    sub = ap.add_subparsers(dest="cmd")
+    s = sub.add_parser("serveur", help="ouvrir l'interface dans le navigateur (défaut)")
+    s.add_argument("--port", type=int, default=0)
+    s.add_argument("--sans-navigateur", action="store_true")
+    s.add_argument("--ecoute", default=os.environ.get("TRONCONNEUR_ECOUTE", "127.0.0.1"),
+                   help="adresse d'écoute (0.0.0.0 pour un conteneur ou un serveur joint depuis d'autres postes)")
+    s.add_argument("--hotes", default=os.environ.get("TRONCONNEUR_HOTES", ""),
+                   help="noms sous lesquels le serveur est joint, séparés par des virgules (« * » : tous)")
+    s.add_argument("--jeton", default=os.environ.get("TRONCONNEUR_JETON") or None,
+                   help="jeton d'accès fixe (défaut : tiré au hasard à chaque lancement)")
+    v = sub.add_parser("valider", help="rouvrir la page de validation d'une cible déjà traitée")
+    v.add_argument("cible")
+    v.add_argument("--port", type=int, default=0)
+    sub.add_parser("modeles", help="lister les modèles présents et les options par étape")
+    r = sub.add_parser("run", help="traiter un répertoire sans interface")
+    r.add_argument("--source", required=True)
+    r.add_argument("--cible", required=True)
+    r.add_argument("--mode", choices=catalogue.MODES, default="portable")
+    r.add_argument("--decoupage", choices=["vad", "diarisation", "les_deux"], default="vad")
+    for e in ("lid", "vad", "diarisation", "asr", "identifiants"):
+        r.add_argument(f"--{e}", default=None, help="identifiant d'option (voir `tronconneur modeles`)")
+    r.add_argument("--langues", default="", help="codes séparés par des virgules (défaut : les huit)")
+    r.add_argument("--categories", default="", help="catégories d'identifiants séparées par des virgules")
+    r.add_argument("--lid-par-troncon", action="store_true")
+    r.add_argument("--format", choices=["source", "wav", "mp3"], default="source")
+    r.add_argument("--seuil-confiance", type=float, default=0.55, help="confiance ASR minimale d'un tronçon anonymisé")
+    r.add_argument("--beam-size", type=int, default=5, help="faisceau de décodage Whisper : 5 qualité, 1 rapide")
+    r.add_argument("--threads", type=int, default=0)
+    d = sub.add_parser("redecider", help="recalculer le tri d'une cible déjà transcrite, sans retranscrire")
+    d.add_argument("cible")
+    d.add_argument("--identifiants", default=None, help="autre option de détection (voir `tronconneur modeles`)")
+    d.add_argument("--categories", default="", help="autres catégories, séparées par des virgules")
+    d.add_argument("--seuil-confiance", type=float, default=None)
+    d.add_argument("--threads", type=int, default=0)
+    a = ap.parse_args(argv)
+    if a.cmd == "modeles":
+        return _modeles(a)
+    if a.cmd == "run":
+        return _run(a)
+    if a.cmd == "redecider":
+        return _redecider(a)
+    from .serveur import servir
+    if a.cmd == "valider":
+        servir(port=a.port, page="validation.html", cible=a.cible)
+    else:
+        servir(port=getattr(a, "port", 0), ouvrir=not getattr(a, "sans_navigateur", False),
+               jeton=getattr(a, "jeton", None), ecoute=getattr(a, "ecoute", "127.0.0.1"),
+               hotes=tuple(h for h in getattr(a, "hotes", "").split(",") if h))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

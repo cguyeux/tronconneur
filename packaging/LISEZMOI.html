@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tronçonneur d'appels</title>
+<style>
+:root { --fond: #f6f7f9; --carte: #fff; --texte: #1d2330; --doux: #5d6677; --bord: #dde1e8; --code: #eef0f4; --accent: #b3261e; }
+@media (prefers-color-scheme: dark) { :root { --fond: #14171c; --carte: #1d2128; --texte: #e8ebf0; --doux: #9aa3b2; --bord: #323844; --code: #262b34; --accent: #e0574e; } }
+body { margin: 0; background: var(--fond); color: var(--texte); font: 16px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+main { max-width: 820px; margin: 0 auto; padding: 24px 16px 60px; }
+h1 { font-size: 24px; margin-top: 0; } h2 { font-size: 18px; margin-top: 30px; border-bottom: 1px solid var(--bord); padding-bottom: 4px; }
+code, kbd { background: var(--code); padding: 1px 5px; border-radius: 4px; font-size: 14px; }
+.alerte { border-left: 4px solid var(--accent); background: var(--carte); padding: 10px 14px; border-radius: 6px; }
+td, th { border: 1px solid var(--bord); padding: 6px 9px; text-align: left; vertical-align: top; } table { border-collapse: collapse; width: 100%; }
+</style>
+</head>
+<body><main>
+<h1>Tronçonneur d'appels d'urgence</h1>
+<p>Cet outil prend un répertoire d'enregistrements d'appels, reconnaît la langue de chaque appel, le découpe en tronçons de la taille d'une phrase, transcrit chaque tronçon, met de côté tout tronçon qui contient une information permettant d'identifier une personne ou un lieu, puis vous fait écouter les autres pour les valider un par un. Les tronçons validés forment un corpus désensibilisé, rangé par langue.</p>
+<p class="alerte"><b>Tout se passe sur cet ordinateur.</b> Aucun enregistrement, aucune transcription ne quitte la machine ; l'outil n'utilise pas Internet. L'anonymisation automatique n'est jamais parfaite : c'est votre écoute qui décide.</p>
+
+<h2>1. Démarrer</h2>
+<table>
+<tr><th>Windows</th><td>Décompresser l'archive près de la racine du disque (par exemple <code>C:\tronconneur</code>, les chemins trop longs gênent Windows), puis double-cliquer sur <code>Lancer.bat</code>. Si Windows SmartScreen avertit : « Informations complémentaires », puis « Exécuter quand même ».</td></tr>
+<tr><th>macOS</th><td>Décompresser, puis double-cliquer sur <code>Lancer.command</code>. Si macOS refuse de l'ouvrir : clic droit sur le fichier, « Ouvrir », puis confirmer. Le mode GPU n'existe pas sur Mac ; le processeur des Mac récents suffit.</td></tr>
+<tr><th>Linux</th><td>Décompresser avec <code>unzip</code> ou le gestionnaire d'archives du bureau (ils conservent le droit d'exécution), puis lancer <code>./lancer.sh</code> (ou double-cliquer s'il est exécutable). Distribution de 2019 ou plus récente (glibc 2.28 au moins : Ubuntu 20.04, Debian 10, RHEL 8 et suivantes), processeur x86 64 bits.</td></tr>
+</table>
+<p>Une fenêtre noire s'ouvre et affiche une adresse ; le navigateur s'ouvre tout seul sur l'outil. <b>Laissez la fenêtre noire ouverte</b> pendant tout l'usage : la fermer arrête l'outil.</p>
+
+<h2>2. Lancer un traitement</h2>
+<ol>
+<li><b>Répertoires.</b> Choisissez le répertoire qui contient les appels (wav, mp3, flac, ogg…, sous-répertoires compris) et un répertoire de résultats vide ou nouveau.</li>
+<li><b>Mode.</b> « Ordinateur portable » fonctionne partout. « Carte graphique » demande une carte NVIDIA et le pack GPU décompressé dans le même répertoire que l'outil ; il est beaucoup plus rapide.</li>
+<li><b>Modèles.</b> Pour chaque étape, le premier choix est celui dont on attend la meilleure qualité ; les suivants sont plus rapides. Cet ordre n'a pas été mesuré sur vos appels. Le « décodage rapide » accélère nettement la transcription sur processeur, au prix d'un peu d'exactitude.</li>
+<li><b>Découpage.</b> « Détection de parole » coupe aux silences ; « changements de locuteur » coupe quand la voix change ; « les deux » combine.</li>
+<li><b>Langues et identifiants.</b> Cochez les langues à reconnaître, et ce qui doit faire écarter un tronçon (noms, adresses, numéros…).</li>
+<li>Cliquez sur <b>Go</b>. La progression s'affiche ; un traitement interrompu reprend là où il s'était arrêté si on le relance avec les mêmes réglages sur le même répertoire de résultats. Relancer sur le même répertoire en ne changeant que la détection des identifiants (catégories, seuil, détecteur) recalcule le tri sans retranscrire : les tronçons concernés changent de dossier, et un tronçon déjà validé que l'outil juge désormais non anonyme ressort de <code>final/</code> (l'événement est noté dans <code>validation.jsonl</code>).</li>
+</ol>
+
+<h2>3. Valider à l'écoute</h2>
+<p>À la fin, la page de validation s'ouvre. Pour chaque tronçon que l'outil juge anonyme : écoutez, lisez la transcription, puis</p>
+<ul>
+<li><b>Valide</b> (<kbd>V</kbd>) : rien ne permet de reconnaître une personne ou un lieu précis ; le tronçon bascule dans <code>final/&lt;langue&gt;/</code>.</li>
+<li><b>Invalide</b> (<kbd>I</kbd>) : un nom, une adresse, un numéro, un détail reconnaissable ; le tronçon bascule dans <code>&lt;langue&gt;/rejete/</code>.</li>
+<li><kbd>Espace</kbd> lit ou met en pause, <kbd>↓</kbd> <kbd>↑</kbd> passent au tronçon suivant ou précédent, <kbd>U</kbd> annule une décision.</li>
+</ul>
+<p>Pour revenir plus tard à la validation : relancer l'outil et cliquer sur « Reprendre la validation », ou depuis un terminal <code>Lancer valider &lt;répertoire de résultats&gt;</code>.</p>
+
+<h2>4. Ce que contient le répertoire de résultats</h2>
+<table>
+<tr><th><code>final/&lt;langue&gt;/</code></th><td>Les tronçons validés et leurs transcriptions. <b>C'est la seule partie destinée à sortir</b> ; son <code>README.md</code> ne cite aucun fichier d'origine.</td></tr>
+<tr><th><code>&lt;langue&gt;/anonymise/</code></th><td>Tronçons jugés anonymes par l'outil, en attente d'écoute.</td></tr>
+<tr><th><code>&lt;langue&gt;/non_anonymise/</code></th><td>Tronçons écartés par l'outil (identifiant détecté, transcription douteuse). À ne pas diffuser.</td></tr>
+<tr><th><code>&lt;langue&gt;/rejete/</code></th><td>Tronçons invalidés à l'écoute. À ne pas diffuser.</td></tr>
+<tr><th><code>README.md</code>, <code>manifeste.json</code></th><td>Table de correspondance entre les fichiers d'origine et les tronçons <code>tronçon_x_y</code> (x : numéro du fichier d'origine, y : rang du tronçon). Données sensibles : à garder chez vous.</td></tr>
+<tr><th><code>validation.jsonl</code></th><td>Journal des décisions d'écoute (valide, invalide, annulation) et des révocations faites par l'outil lors d'un nouveau tri, une ligne par événement.</td></tr>
+<tr><th><code>.travail/</code></th><td>Résultats intermédiaires (transcriptions complètes de tous les tronçons). Sensibles ; c'est ce qui permet de reprendre un traitement interrompu.</td></tr>
+</table>
+
+<h2>5. Licences</h2>
+<p>Les modèles embarqués et leurs licences sont listés dans <code>LICENCES/modeles/</code>, les bibliothèques dans <code>LICENCES/bibliotheques/</code>. Outil développé à l'institut FEMTO-ST (Université Marie et Louis Pasteur, CNRS) dans le cadre du projet IAppels.</p>
+</main></body>
+</html>

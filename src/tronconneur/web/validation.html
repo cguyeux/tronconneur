@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Validation des tronçons</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>Validation des tronçons anonymisés</h1>
+  <span class="sous" id="cible"></span>
+  <a class="sous" href="#" id="retour-lancement">Nouveau traitement</a>
+</header>
+<main>
+  <section class="carte">
+    <div class="chiffres">
+      <div><span class="note">À écouter</span><b id="n-attente">–</b></div>
+      <div><span class="note">Validés</span><b id="n-valides">–</b></div>
+      <div><span class="note">Invalidés</span><b id="n-invalides">–</b></div>
+      <div><span class="note">Durée validée</span><b id="d-valides">–</b></div>
+      <div><span class="note">Écartés par l'outil</span><b id="n-ecartes">–</b></div>
+    </div>
+    <p class="note">Écoutez chaque tronçon. <b>Valide</b> : aucune information qui permettrait de reconnaître une personne ou un lieu précis ; le tronçon bascule dans <code id="dossier-final">final/</code>. <b>Invalide</b> : le tronçon contient un risque de désanonymisation (nom, adresse, numéro, détail reconnaissable…) ; il bascule dans <code>rejete/</code>. Une décision peut être annulée.</p>
+    <p class="raccourcis"><kbd>Espace</kbd> écouter ou mettre en pause · <kbd>V</kbd> valide · <kbd>I</kbd> invalide · <kbd>U</kbd> annuler · <kbd>↓</kbd> <kbd>↑</kbd> tronçon suivant ou précédent ·
+      <label class="choix"><input type="checkbox" id="auto" checked> lecture automatique du suivant</label>
+      <label class="choix"><input type="checkbox" id="seulement-attente"> n'afficher que ceux à écouter</label></p>
+  </section>
+  <div class="onglets" id="onglets"></div>
+  <div class="erreur" id="erreur" hidden></div>
+  <div id="liste"></div>
+</main>
+<script src="commun.js"></script>
+<script src="validation.js"></script>
+</body>
+</html>

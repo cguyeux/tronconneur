@@ -1,0 +1,21 @@
+# modèles (plusieurs Go, distribués dans l'archive, jamais dans git)
+modeles/
+# constructions
+dist/
+build/
+*.egg-info/
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+# aucune donnée d'appel ni sortie de traitement dans ce dépôt
+*.wav
+*.mp3
+*.flac
+*.ogg
+manifeste.json
+validation.jsonl
+*.mp3
+*.tar.gz
+*.part*
+SHA256SUMS
