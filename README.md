@@ -14,7 +14,7 @@ essais des opérateurs, pas encore à un usage de production.
 
 ## Installation en trois commandes (serveur Debian avec Docker)
 
-Prérequis : un serveur Debian (ou autre Linux) 64 bits, 8 Go de mémoire, 10 Go d'espace disque, avec Docker installé
+Prérequis : un serveur Debian (ou autre Linux) 64 bits, 8 Go de mémoire, 12 Go d'espace disque, avec Docker installé
 (paquets `docker-ce` : https://docs.docker.com/engine/install/debian/), et un accès Internet le temps du téléchargement
 de l'image (environ 3 Go). Sans Internet sur le serveur : télécharger l'image ailleurs, voir plus bas.
 
@@ -37,8 +37,12 @@ réaffiche. Le jeton est conservé dans `/srv/tronconneur/.jeton`.
 
 Autres commandes : `install.sh etat`, `install.sh arreter`, `install.sh demarrer`, `install.sh maj` (passer à la version
 indiquée par la variable `VERSION`). Variables modifiables avant la commande : `DONNEES` (dossier de données, défaut
-`/srv/tronconneur`), `PORT` (défaut 8765), `VERSION`, `IMAGE_FICHIER` (installer depuis un fichier d'image déjà
-téléchargé, pour un serveur sans Internet), `GITHUB_TOKEN` (si ce dépôt est privé).
+`/srv/tronconneur`), `PORT` (défaut 8765), `ADRESSE` (adresse du serveur sur laquelle publier le port, voir Sécurité),
+`VERSION`, `IMAGE_FICHIER` (installer depuis un fichier d'image déjà téléchargé, pour un serveur sans Internet),
+`GITHUB_TOKEN` (si ce dépôt est privé).
+
+Espace disque : l'image occupe 3,3 Go, ou le double (6,6 Go) sur un Docker récent qui garde aussi les couches
+compressées (magasin d'images containerd) ; le téléchargement passe en plus par un dossier temporaire de 2,4 Go.
 
 ## Pour les opérateurs
 
@@ -62,17 +66,19 @@ publiable. Un tronçon invalidé n'est jamais perdu : il est déplacé, pas supp
 ## Mise à jour, arrêt, désinstallation
 
 ```
-sudo VERSION=0.3.0a2 sh install.sh maj     # nouvelle version : les données ne bougent pas
+sudo VERSION=0.3.0a3 sh install.sh maj     # nouvelle version (ici 0.3.0a3, à adapter) : les données ne bougent pas
 sudo sh install.sh arreter
-sudo docker rm -f tronconneur && sudo docker image rm tronconneur:0.3.0a1    # désinstaller ; /srv/tronconneur reste
+sudo docker rm -f tronconneur && sudo docker image rm tronconneur:0.3.0a2    # désinstaller ; /srv/tronconneur reste
 ```
 
 ## Sécurité, en deux mots
 
 Le trafic est en HTTP simple sur le réseau local : sur un réseau partagé, placer l'outil derrière le mandataire inverse
-HTTPS de l'établissement, ou publier le port sur la seule machine (`PORT=127.0.0.1:8765` n'est pas prévu par
-`install.sh` : lancer alors `docker run` à la main, voir `packaging/conteneur/LISEZMOI.md`). Le conteneur s'exécute sans
-privilège (utilisateur 10001), sans réseau sortant nécessaire, et ne contient aucune donnée d'appel.
+HTTPS de l'établissement. **Docker publie le port en contournant le pare-feu du serveur** (ufw, nftables) : sur un
+serveur qui a aussi une interface publique, poser `ADRESSE` sur l'adresse du réseau local (`sudo ADRESSE=192.168.1.10
+sh install.sh`), ou `ADRESSE=127.0.0.1` pour n'ouvrir l'outil qu'à la machine elle-même ; sans `ADRESSE`, le port est
+ouvert sur toutes les interfaces. Toute requête de données exige le jeton. Le conteneur s'exécute sans privilège
+(utilisateur 10001), sans réseau sortant nécessaire, et ne contient aucune donnée d'appel.
 
 ## Pour les développeurs
 

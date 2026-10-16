@@ -11,7 +11,9 @@
 # Variables (facultatives, à poser avant la commande) :
 #   DONNEES=/srv/tronconneur      dossier de données sur le serveur (source/ pour les appels, cible/ pour les résultats)
 #   PORT=8765                     port d'écoute sur le serveur
-#   VERSION=0.3.0a1               version de l'image à installer
+#   ADRESSE=                      adresse du serveur sur laquelle publier le port (vide : toutes les interfaces ;
+#                                 192.168.x.y pour le seul réseau local, 127.0.0.1 pour la seule machine)
+#   VERSION=0.3.0a2              version de l'image à installer
 #   IMAGE_FICHIER=…tar.gz         pour installer depuis un fichier déjà téléchargé au lieu d'Internet
 #   DEPOT=cguyeux/tronconneur     dépôt GitHub qui publie les images
 #   GITHUB_TOKEN=…                nécessaire seulement si le dépôt est privé
@@ -19,7 +21,8 @@ set -eu
 
 DONNEES=${DONNEES:-/srv/tronconneur}
 PORT=${PORT:-8765}
-VERSION=${VERSION:-0.3.0a1}
+ADRESSE=${ADRESSE:-}
+VERSION=${VERSION:-0.3.0a2}
 DEPOT=${DEPOT:-cguyeux/tronconneur}
 IMAGE=tronconneur:$VERSION
 NOM=tronconneur
@@ -46,7 +49,7 @@ telecharger() {
     for nom in $(printf '%s' "$liste" | grep -o '"name": *"[^"]*"' | sed 's/.*: *"//; s/"$//' | grep -E "^(tronconneur-$VERSION\.tar\.gz\.part|SHA256SUMS$)"); do
       id=$(printf '%s' "$liste" | tr -d '\n' | sed "s/.*\"id\": *\([0-9]*\),[^{]*\"name\": *\"$nom\".*/\1/")
       dire "téléchargement de $nom…"
-      curl -fL -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/octet-stream" \
+      curl -fL --progress-bar -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/octet-stream" \
         -o "$tmp/$nom" "https://api.github.com/repos/$DEPOT/releases/assets/$id" || echec "téléchargement de $nom"
     done
   else
@@ -90,18 +93,24 @@ demarrer() {
   if docker container inspect "$NOM" >/dev/null 2>&1; then
     docker rm -f "$NOM" >/dev/null
   fi
-  docker run -d --init --name "$NOM" --restart unless-stopped -p "$PORT:8765" \
+  # Docker publie le port en contournant le pare-feu de l'hôte (ufw, nftables) : sur un serveur qui a une interface
+  # publique, poser ADRESSE sur l'adresse du réseau local pour ne pas exposer l'outil à Internet.
+  docker run -d --init --name "$NOM" --restart unless-stopped -p "${ADRESSE:+$ADRESSE:}$PORT:8765" \
     -e "TRONCONNEUR_JETON=$(cat "$DONNEES/.jeton")" -v "$DONNEES:/donnees" "$IMAGE" >/dev/null
-  dire "conteneur $NOM démarré sur le port $PORT"
+  dire "conteneur $NOM démarré sur le port $PORT${ADRESSE:+ de l'adresse $ADRESSE}"
 }
 
 lien() {
   jeton=$(cat "$DONNEES/.jeton")
-  ip=$(hostname -I 2>/dev/null | awk '{print $1}')
   dire ""
   dire "Lien à donner aux opérateurs (il contient le jeton d'accès, à ne pas publier) :"
-  dire "  http://$(hostname):$PORT/lancement.html?t=$jeton"
-  [ -n "$ip" ] && dire "  http://$ip:$PORT/lancement.html?t=$jeton"
+  if [ -n "$ADRESSE" ]; then
+    dire "  http://$ADRESSE:$PORT/lancement.html?t=$jeton"
+  else
+    ip=$(hostname -I 2>/dev/null | awk '{print $1}')
+    dire "  http://$(hostname):$PORT/lancement.html?t=$jeton"
+    [ -n "$ip" ] && dire "  http://$ip:$PORT/lancement.html?t=$jeton"
+  fi
   dire ""
   dire "Déposer les enregistrements à traiter dans $DONNEES/source ; les résultats arrivent dans $DONNEES/cible."
 }
