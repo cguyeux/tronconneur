@@ -174,3 +174,15 @@ def test_modele_incomplet_non_present(tmp_path, monkeypatch):
 def test_entite_personne_nominative(texte, attendu):
     from tronconneur.identifiants import nominatif
     assert nominatif(texte) is attendu
+
+
+def test_ordre_des_etiquettes_gliner_independant_du_hachage():
+    """P1.13 : l'ordre des étiquettes du prompt GLiNER ne doit pas suivre le hachage des chaînes (PYTHONHASHSEED),
+    sinon deux processus rendent des scores différents sur un même texte."""
+    import os
+    import subprocess
+    import sys
+    code = ("from tronconneur.identifiants import DEFAUT, etiquettes_gliner; print(list(etiquettes_gliner(set(DEFAUT))))")
+    sorties = {subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True,
+                              env={**os.environ, "PYTHONHASHSEED": str(s)}).stdout for s in (1, 2, 3, 4, 5)}
+    assert len(sorties) == 1

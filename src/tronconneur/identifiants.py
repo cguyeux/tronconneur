@@ -38,8 +38,9 @@ DEFAUT = ["personne", "adresse", "telephone", "courriel", "identifiant", "plaque
 # Version de la LOGIQUE de décision (règles, filtres, seuils par défaut). À incrémenter à chaque changement qui peut
 # modifier un verdict : elle entre dans l'empreinte de décision d'une cible, si bien qu'une cible traitée par une
 # version antérieure voit ses décisions recalculées (sans retranscription) à la relance, au lieu de garder en cache des
-# verdicts rendus par un code qui n'existe plus. 2 = filtre des empans « personne » non nominatifs (2026-10-14).
-VERSION_DECISION = 2
+# verdicts rendus par un code qui n'existe plus. 2 = filtre des empans « personne » non nominatifs (2026-10-14) ;
+# 3 = ordre canonique des étiquettes GLiNER dans le prompt (2026-10-16, P1.13).
+VERSION_DECISION = 3
 
 GLINER_LABELS = {
     "personne": ["person"], "adresse": ["street address"], "telephone": ["phone number"], "courriel": ["email"],
@@ -142,6 +143,11 @@ class Verdict:
         return asdict(self)
 
 
+def etiquettes_gliner(categories) -> dict[str, str]:
+    """Étiquette GLiNER -> catégorie, dans l'ordre CANONIQUE de CATEGORIES (jamais celui d'un `set`)."""
+    return {lab: cat for cat in CATEGORIES if cat in categories for lab in GLINER_LABELS[cat]}
+
+
 class Detecteur:
     def __init__(self, detecteurs: list[str], categories: list[str], dossiers: dict[str, Path], *,
                  seuil_gliner: float = 0.3, seuil_xlmr: float = 0.5, threads: int = 0, providers=None):
@@ -151,7 +157,10 @@ class Detecteur:
         self.seuil_gliner, self.seuil_xlmr = seuil_gliner, seuil_xlmr
         if "gliner" in detecteurs:
             self.gliner = GlinerOnnx(dossiers["gliner"], threads=threads, providers=providers)
-            self.labels = {lab: cat for cat in self.categories for lab in GLINER_LABELS[cat]}
+            # Ordre CANONIQUE (celui de CATEGORIES) : le prompt de GLiNER range les étiquettes dans l'ordre donné et les
+            # scores en dépendent (jusqu'à 0,07 mesuré) ; itérer sur le `set` des catégories suivait le hachage des
+            # chaînes, donc PYTHONHASHSEED, et deux processus rendaient des scores différents sur un même texte (P1.13).
+            self.labels = etiquettes_gliner(self.categories)
         if "xlmr" in detecteurs:
             self.xlmr = TokenClsOnnx(dossiers["xlmr"], threads=threads, providers=providers)
 
