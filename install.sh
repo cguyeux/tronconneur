@@ -13,7 +13,7 @@
 #   PORT=8765                     port d'écoute sur le serveur
 #   ADRESSE=                      adresse du serveur sur laquelle publier le port (vide : toutes les interfaces ;
 #                                 192.168.x.y pour le seul réseau local, 127.0.0.1 pour la seule machine)
-#   VERSION=0.3.0a2              version de l'image à installer
+#   VERSION=0.3.0a3              version de l'image à installer
 #   IMAGE_FICHIER=…tar.gz         pour installer depuis un fichier déjà téléchargé au lieu d'Internet
 #   DEPOT=cguyeux/tronconneur     dépôt GitHub qui publie les images
 #   GITHUB_TOKEN=…                nécessaire seulement si le dépôt est privé
@@ -22,7 +22,7 @@ set -eu
 DONNEES=${DONNEES:-/srv/tronconneur}
 PORT=${PORT:-8765}
 ADRESSE=${ADRESSE:-}
-VERSION=${VERSION:-0.3.0a2}
+VERSION=${VERSION:-0.3.0a3}
 DEPOT=${DEPOT:-cguyeux/tronconneur}
 IMAGE=tronconneur:$VERSION
 NOM=tronconneur

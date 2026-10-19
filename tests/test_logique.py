@@ -186,3 +186,21 @@ def test_ordre_des_etiquettes_gliner_independant_du_hachage():
     sorties = {subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True,
                               env={**os.environ, "PYTHONHASHSEED": str(s)}).stdout for s in (1, 2, 3, 4, 5)}
     assert len(sorties) == 1
+
+
+def test_seuil_gliner_par_categorie():
+    """P1.4 : un empan « date » à 0,2 est retenu (seuil 0,15), un empan « personne » au même score ne l'est pas (seuil 0,3)."""
+    from tronconneur.gliner_onnx import Empan
+    from tronconneur.identifiants import DEFAUT, Detecteur, SEUILS_GLINER_CATEGORIE, etiquettes_gliner
+
+    class FauxGliner:
+        def predire(self, texte, etiquettes, seuil):
+            assert seuil == 0.15                                  # inférence au plus bas seuil, filtrage ensuite
+            return [Empan(0, 4, "date of birth", 0.2, "1990"), Empan(5, 9, "person", 0.2, "Jean Dupont")]
+
+    d = object.__new__(Detecteur)
+    d.categories, d.regles, d.xlmr, d.gliner = set(DEFAUT), False, None, FauxGliner()
+    d.seuil_gliner, d.seuils_categorie = 0.3, SEUILS_GLINER_CATEGORIE
+    d.labels = etiquettes_gliner(d.categories)
+    assert [x.categorie for x in d.detecter("1990 Jean Dupont")] == ["date"]
+    assert "maladie" in DEFAUT

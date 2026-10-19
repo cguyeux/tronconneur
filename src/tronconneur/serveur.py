@@ -138,7 +138,13 @@ class Application:
     def troncons(self, cible: str) -> dict:
         man = lire_manifeste(Path(cible))
         out = []
+        # Échantillon d'écoute (P1.4) : un fichier `echantillon_ecoute.json` (liste de noms) à la racine de la cible restreint
+        # la page de validation à ces tronçons, pour borner la fuite sur un tirage reproductible plutôt que sur tout le lot.
+        f_ech = Path(cible) / "echantillon_ecoute.json"
+        ech = set(json.loads(f_ech.read_text(encoding="utf-8"))) if f_ech.exists() else None
         for t in man["troncons"]:
+            if ech is not None and t["nom"] not in ech:
+                continue
             out.append({k: t.get(k) for k in ("nom", "x", "y", "langue", "langue_appel", "mixte", "debut", "fin",
                                                "texte", "confiance", "statut", "motifs", "validation", "locuteur")}
                        | {"fichier": relatif_troncon(t),

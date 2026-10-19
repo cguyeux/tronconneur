@@ -1,9 +1,11 @@
 """Détection d'identifiants dans le transcrit d'un tronçon et décision anonymisé / non anonymisé.
 
-Catégories cochables dans l'interface ; chaque détecteur y rattache ses propres étiquettes. Par défaut, « maladie » et
-« commune » sont décochées : en secours à personne, presque chaque tronçon nomme un symptôme ou une commune, et les
-écarter viderait le corpus (le banc IAppels a mesuré 100 % de sur-masquage des communes par GLiNER, P9.4). Les priorités
-de la visio du 2026-10-14 (adresses, âges, noms) sont cochées.
+Catégories cochables dans l'interface ; chaque détecteur y rattache ses propres étiquettes. Par défaut, « commune » est
+décochée : en secours à personne, presque chaque tronçon nomme une commune, et l'écarter viderait le corpus (le banc
+IAppels a mesuré 100 % de sur-masquage des communes par GLiNER, P9.4). « maladie » est cochée depuis la décision 4
+(2026-10-18, décision de CG après l'audit de fuite P1.4 : un diagnostic comme « Bipolar » passait au seuil 0,3 ; coût mesuré
+sur la cible 911, quelques pour cent de tronçons retenus en moins). Les priorités de la visio du 2026-10-14 (adresses,
+âges, noms) sont cochées.
 
 Décision prudente : un tronçon n'est « anonymisé » que si aucun détecteur n'y trouve une entité d'une catégorie active,
 que la confiance moyenne de l'ASR atteint le seuil, et que le transcrit n'est ni vide ni halluciné. Un transcrit vide ou
@@ -33,14 +35,19 @@ CATEGORIES = {
     "commune": "noms de communes et de villes",
     "maladie": "pathologies et données de santé",
 }
-DEFAUT = ["personne", "adresse", "telephone", "courriel", "identifiant", "plaque", "date", "age", "sensible"]
+DEFAUT = ["personne", "adresse", "telephone", "courriel", "identifiant", "plaque", "date", "age", "sensible", "maladie"]
+# Seuil GLiNER propre à certaines catégories, plus bas que le seuil général : l'audit de fuite P1.4 (2026-10-16) a trouvé
+# des dates, des diagnostics et des noms de rue sous 0,3 ; abaissé à 0,15 pour date, sensible et adresse (3 fuites nettes
+# sur 4 rattrapées, 15 tronçons propres de plus écartés sur 241).
+SEUILS_GLINER_CATEGORIE = {"date": 0.15, "sensible": 0.15, "adresse": 0.15}
 
 # Version de la LOGIQUE de décision (règles, filtres, seuils par défaut). À incrémenter à chaque changement qui peut
 # modifier un verdict : elle entre dans l'empreinte de décision d'une cible, si bien qu'une cible traitée par une
 # version antérieure voit ses décisions recalculées (sans retranscription) à la relance, au lieu de garder en cache des
 # verdicts rendus par un code qui n'existe plus. 2 = filtre des empans « personne » non nominatifs (2026-10-14) ;
-# 3 = ordre canonique des étiquettes GLiNER dans le prompt (2026-10-16, P1.13).
-VERSION_DECISION = 3
+# 3 = ordre canonique des étiquettes GLiNER dans le prompt (2026-10-16, P1.13) ;
+# 4 = « maladie » cochée par défaut et seuil GLiNER 0,15 pour date, sensible, adresse (2026-10-18, P1.4).
+VERSION_DECISION = 4
 
 GLINER_LABELS = {
     "personne": ["person"], "adresse": ["street address"], "telephone": ["phone number"], "courriel": ["email"],
@@ -150,11 +157,13 @@ def etiquettes_gliner(categories) -> dict[str, str]:
 
 class Detecteur:
     def __init__(self, detecteurs: list[str], categories: list[str], dossiers: dict[str, Path], *,
-                 seuil_gliner: float = 0.3, seuil_xlmr: float = 0.5, threads: int = 0, providers=None):
+                 seuil_gliner: float = 0.3, seuil_xlmr: float = 0.5, threads: int = 0, providers=None,
+                 seuils_categorie: dict[str, float] | None = None):
         self.categories = set(categories)
         self.gliner = self.xlmr = None
         self.regles = "regles" in detecteurs
         self.seuil_gliner, self.seuil_xlmr = seuil_gliner, seuil_xlmr
+        self.seuils_categorie = SEUILS_GLINER_CATEGORIE if seuils_categorie is None else seuils_categorie
         if "gliner" in detecteurs:
             self.gliner = GlinerOnnx(dossiers["gliner"], threads=threads, providers=providers)
             # Ordre CANONIQUE (celui de CATEGORIES) : le prompt de GLiNER range les étiquettes dans l'ordre donné et les
@@ -171,8 +180,12 @@ class Detecteur:
         if self.regles:
             out += regles.detecter(texte, self.categories)
         if self.gliner and self.labels:
-            for e in self.gliner.predire(texte, list(self.labels), self.seuil_gliner):
-                if self.labels[e.label] == "personne" and not nominatif(e.texte):
+            bas = min([self.seuil_gliner] + [self.seuils_categorie.get(c, self.seuil_gliner) for c in self.labels.values()])
+            for e in self.gliner.predire(texte, list(self.labels), bas):
+                cat = self.labels[e.label]
+                if e.score < self.seuils_categorie.get(cat, self.seuil_gliner):
+                    continue
+                if cat == "personne" and not nominatif(e.texte):
                     continue
                 out.append(regles.Detection(self.labels[e.label], e.start, e.end, e.texte, "gliner", e.score, e.label))
         if self.xlmr:
