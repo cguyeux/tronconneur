@@ -53,6 +53,7 @@ def source(tmp_path):
 @pytest.fixture
 def sans_modeles(monkeypatch):
     monkeypatch.setattr(catalogue, "option_disponible", lambda o: (True, ""))
+    monkeypatch.setattr(catalogue, "modele_present", lambda mid: False)      # pas de mesure de parole Silero (P1.4)
 
 
 def _cfg(source, cible, **kw):

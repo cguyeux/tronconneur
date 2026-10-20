@@ -46,8 +46,14 @@ SEUILS_GLINER_CATEGORIE = {"date": 0.15, "sensible": 0.15, "adresse": 0.15}
 # version antérieure voit ses décisions recalculées (sans retranscription) à la relance, au lieu de garder en cache des
 # verdicts rendus par un code qui n'existe plus. 2 = filtre des empans « personne » non nominatifs (2026-10-14) ;
 # 3 = ordre canonique des étiquettes GLiNER dans le prompt (2026-10-16, P1.13) ;
-# 4 = « maladie » cochée par défaut et seuil GLiNER 0,15 pour date, sensible, adresse (2026-10-18, P1.4).
-VERSION_DECISION = 4
+# 4 = « maladie » cochée par défaut et seuil GLiNER 0,15 pour date, sensible, adresse (2026-10-18, P1.4) ;
+# 5 = tronçon sans parole écarté (probabilité de parole maximale de Silero sous SEUIL_PAROLE, 2026-10-20, P1.4).
+VERSION_DECISION = 5
+# Probabilité de parole MAXIMALE (Silero v6, 16 kHz) sous laquelle un tronçon est dit sans parole. Whisper y invente une
+# formule (« Thank you », « Merci », « We'll be right back ») que ni `no_speech_prob` ni le niveau sonore ne trahissent.
+# Mesuré sur la cible 911 (427 tronçons) : les 11 « Thank you » retenus ont un maximum de 0,03 à 0,30, tous les autres
+# tronçons courts retenus 0,71 ou plus ; un seul tronçon entre 0,35 et 0,5 (7_5, 0,45, parole plausible).
+SEUIL_PAROLE = 0.35
 
 GLINER_LABELS = {
     "personne": ["person"], "adresse": ["street address"], "telephone": ["phone number"], "courriel": ["email"],
@@ -198,10 +204,15 @@ class Detecteur:
         return sorted(out, key=lambda d: (d.start, d.end))
 
 
-def decider(asr: dict, entites: list[regles.Detection], *, seuil_confiance: float = 0.55) -> Verdict:
+def decider(asr: dict, entites: list[regles.Detection], *, seuil_confiance: float = 0.55,
+            parole_max: float | None = None, seuil_parole: float = SEUIL_PAROLE) -> Verdict:
+    """`parole_max` : probabilité de parole maximale du tronçon (Silero), `None` si elle n'a pas été mesurée (le filtre
+    n'agit alors pas : une mesure absente ne prouve pas l'absence de parole)."""
     motifs = []
     if asr.get("hallucination"):
         motifs.append(f"transcription:{asr['hallucination']}")
+    if parole_max is not None and parole_max < seuil_parole:
+        motifs.append("transcription:sans_parole")
     if asr.get("confiance", 0.0) < seuil_confiance:
         motifs.append("confiance_asr_basse")
     cats = sorted({e.categorie for e in entites})

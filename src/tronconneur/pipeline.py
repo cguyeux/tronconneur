@@ -28,7 +28,7 @@ from pathlib import Path
 from . import __version__, audio, catalogue, langues as langues_mod
 from .catalogue import OPTIONS_PAR_ID, chemin_modele
 from .decoupage import decouper
-from .identifiants import CATEGORIES, DEFAUT as CATEGORIES_DEFAUT, VERSION_DECISION, Detecteur, decider
+from .identifiants import CATEGORIES, DEFAUT as CATEGORIES_DEFAUT, SEUIL_PAROLE, VERSION_DECISION, Detecteur, decider
 from .inventaire import inventorier
 from .sortie import (deplacer_troncon, dossier_troncon, ecrire_json, ecrire_readme, journaliser_validation,
                      lire_manifeste, localiser_troncon, maintenant, nom_troncon)
@@ -38,7 +38,8 @@ ETAPES = [("inventaire", "Inventaire des fichiers", 0.03), ("lid", "Identificati
           ("decoupage", "Découpage en tronçons", 0.12), ("asr", "Transcription", 0.55),
           ("identifiants", "Détection des identifiants", 0.10), ("export", "Écriture des tronçons", 0.10)]
 
-CLES_DECISION = ("identifiants", "categories", "seuil_confiance")
+CLES_DECISION = ("identifiants", "categories", "seuil_confiance", "seuil_parole")
+MODELE_PAROLE = "silero-vad-v6"                # mesure de parole des tronçons (indépendante du VAD de découpage)
 # Hors de toute empreinte : la cible est le répertoire lui-même (le renommer ne doit pas empêcher la reprise), et le
 # nombre de fils ne change pas le résultat.
 CLES_HORS_EMPREINTE = ("cible", "threads")
@@ -61,6 +62,7 @@ class Config:
     lid_par_troncon: bool = False
     format: str = "source"                       # source | wav | mp3
     seuil_confiance: float = 0.55
+    seuil_parole: float = SEUIL_PAROLE           # sous ce maximum de parole Silero, le tronçon est écarté ; 0 = filtre coupé
     min_s: float = 1.5
     max_s: float = 15.0
     beam_size: int = 5                           # faisceau de décodage Whisper : 5 = qualité, 1 = rapide
@@ -99,7 +101,8 @@ class Config:
         self.categories = list(dict.fromkeys(self.categories))
         if self.format not in ("source", "wav", "mp3"):
             raise ValueError(f"format inconnu : {self.format}")
-        for nom, v, lo, hi in (("seuil_confiance", self.seuil_confiance, 0.0, 1.0), ("min_s", self.min_s, 0.2, 60.0),
+        for nom, v, lo, hi in (("seuil_confiance", self.seuil_confiance, 0.0, 1.0),
+                               ("seuil_parole", self.seuil_parole, 0.0, 1.0), ("min_s", self.min_s, 0.2, 60.0),
                                ("max_s", self.max_s, 1.0, 120.0)):
             if isinstance(v, bool) or not isinstance(v, (int, float)) or v != v or not lo <= v <= hi:
                 raise ValueError(f"{nom} : nombre attendu entre {lo} et {hi}, reçu {v!r}")
@@ -225,6 +228,8 @@ class Pipeline:
         self.redecision = redecision
         self._whisper = None
         self._whisper_id = None
+        self._silero_parole = None
+        self._parole_signalee = False
 
     # ---------- outils ----------
     def _verif_arret(self):
@@ -256,6 +261,30 @@ class Pipeline:
     def _liberer_whisper(self):
         self._whisper = self._whisper_id = None
         gc.collect()
+
+    def _parole_max(self, s: dict, n: int) -> list[float] | None:
+        """Probabilité de parole maximale de chaque tronçon d'une source (Silero v6, 16 kHz, sans hystérésis), mise en
+        cache dans `.travail/parole/` : une re-décision ne relit pas l'audio. `None` si le filtre est coupé ou si le modèle
+        est absent (dit une fois) : le tri se fait alors sans ce motif."""
+        if not self.cfg.seuil_parole > 0:
+            return None
+        nom = f"parole/{s['x']}.json"
+        deja = self._lire(nom)
+        if deja is not None and len(deja) == n:
+            return deja
+        if not catalogue.modele_present(MODELE_PAROLE):
+            if not self._parole_signalee:
+                self.etat.log(f"ATTENTION : {MODELE_PAROLE} absent, les tronçons sans parole ne sont pas filtrés")
+                self._parole_signalee = True
+            return None
+        if self._silero_parole is None:
+            self._silero_parole = SileroVAD(chemin_modele(MODELE_PAROLE), rate=16000, threads=_threads(self.cfg))
+        x16, _ = audio.charger(s["chemin"])
+        troncons = self._lire(f"decoupage/{s['x']}.json")["troncons"]
+        vals = [round(float(max(self._silero_parole.probas(x16[int(t["start"] * audio.SR): int(t["end"] * audio.SR)]))), 4)
+                for t in troncons]
+        self._ecrire(nom, vals)
+        return vals
 
     def _etape(self, i: int, total: float):
         self._verif_arret()
@@ -501,12 +530,15 @@ class Pipeline:
             self._verif_arret()
             self.etat.maj(fichier=s["relatif"])
             asr = self._lire(f"asr/{s['x']}.json")
-            verdicts = [decider(r, det.detecter(r["texte"]), seuil_confiance=self.cfg.seuil_confiance).dict()
-                        for r in asr]
+            parole = self._parole_max(s, len(asr)) or [None] * len(asr)
+            verdicts = [decider(r, det.detecter(r["texte"]), seuil_confiance=self.cfg.seuil_confiance, parole_max=pm,
+                                seuil_parole=self.cfg.seuil_parole).dict() for r, pm in zip(asr, parole)]
             self._ecrire(f"identifiants/{s['x']}.json", verdicts)
             n_ok = sum(v["statut"] == "anonymise" for v in verdicts)
             self.etat.log(f"x={s['x']} : {n_ok}/{len(verdicts)} tronçons sans identifiant détecté")
             self.etat.maj(fait=self.etat.fait + 1)
+        self._silero_parole = None
+        gc.collect()
 
     # 6
     def export(self, sources) -> dict:
@@ -533,19 +565,20 @@ class Pipeline:
             dec = self._lire(f"decoupage/{s['x']}.json")
             asr = self._lire(f"asr/{s['x']}.json")
             ver = self._lire(f"identifiants/{s['x']}.json")
+            parole = self._lire(f"parole/{s['x']}.json") or [None] * len(asr)
             entree.update({"langue": lid["langue"], "langue_info": lid, "ecartes_courts": dec["ecartes_courts"],
                            "n_locuteurs": dec.get("n_locuteurs"), "parole_s": dec.get("parole_s")})
             man["sources"].append(entree)
             ext = s["ext"] if self.cfg.format == "source" else self.cfg.format
             ext = ext if ext in ("wav", "mp3") else "wav"
             xn = sr = None
-            for y, (t, r, v) in enumerate(zip(dec["troncons"], asr, ver), start=1):
+            for y, (t, r, v, pm) in enumerate(zip(dec["troncons"], asr, ver, parole), start=1):
                 nom = nom_troncon(s["x"], y)
                 ent = {"nom": nom, "x": s["x"], "y": y, "ext": ext, "debut": t["start"], "fin": t["end"],
                        "locuteur": t.get("locuteur"), "langue": r["langue"], "langue_appel": lid["langue"],
                        "mixte": r.get("mixte", False), "statut": v["statut"], "motifs": v["motifs"],
                        "entites": v["entites"], "texte": r["texte"], "confiance": r["confiance"],
-                       "hallucination": r.get("hallucination"), "validation": None, "valide_le": None}
+                       "hallucination": r.get("hallucination"), "parole_max": pm, "validation": None, "valide_le": None}
                 ancien = anciennes.get(nom)
                 if ancien and ancien.get("validation"):
                     if v["statut"] == "anonymise":
