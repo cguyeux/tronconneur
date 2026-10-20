@@ -52,8 +52,10 @@ VERSION_DECISION = 5
 # Probabilité de parole MAXIMALE (Silero v6, 16 kHz) sous laquelle un tronçon est dit sans parole. Whisper y invente une
 # formule (« Thank you », « Merci », « We'll be right back ») que ni `no_speech_prob` ni le niveau sonore ne trahissent.
 # Mesuré sur la cible 911 (427 tronçons) : les 11 « Thank you » retenus ont un maximum de 0,03 à 0,30, tous les autres
-# tronçons courts retenus 0,71 ou plus ; un seul tronçon entre 0,35 et 0,5 (7_5, 0,45, parole plausible).
-SEUIL_PAROLE = 0.35
+# tronçons courts retenus 0,71 ou plus ; un seul tronçon entre 0,35 et 0,5 (7_5, 0,45, parole plausible). 0,40 (CG,
+# 2026-10-20) centre l'intervalle libre entre le dernier tronçon sans parole (0,37) et la première vraie parole (0,45) :
+# à 0,35 le « Thank you » 14_17 n'était qu'à 0,003 du seuil (0,347), instable d'une machine à l'autre.
+SEUIL_PAROLE = 0.40
 
 GLINER_LABELS = {
     "personne": ["person"], "adresse": ["street address"], "telephone": ["phone number"], "courriel": ["email"],

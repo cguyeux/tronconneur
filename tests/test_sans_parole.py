@@ -24,6 +24,8 @@ def test_decision_parole_presente_ou_non_mesuree_garde():
     assert decider(_asr(), [], parole_max=0.9).statut == "anonymise"
     assert decider(_asr(), [], parole_max=None).statut == "anonymise"          # mesure absente : le filtre n'agit pas
     assert decider(_asr(), [], parole_max=SEUIL_PAROLE).statut == "anonymise"  # le seuil lui-même est de la parole
+    assert decider(_asr(), [], parole_max=0.347).statut == "non_anonymise"     # 14_17 (911), « Thank you » sans parole
+    assert decider(_asr(), [], parole_max=0.45).statut == "anonymise"          # 7_5 (911), vraie parole
 
 
 def test_filtre_coupe_par_un_seuil_nul():
@@ -60,7 +62,7 @@ def test_pipeline_ecarte_le_troncon_sans_parole_et_met_la_mesure_en_cache(tmp_pa
     assert FauxSilero.appels == 3
     caches = sorted((cible / ".travail" / "parole").glob("*.json"))
     assert [json.loads(c.read_text()) for c in caches] == [[0.9, 0.1], [0.9]]
-    # re-décision à seuil nul : plus de filtre, aucune mesure relancée ; remise à 0,35 : cache relu, aucune mesure non plus
+    # re-décision à seuil nul : plus de filtre, aucune mesure relancée ; remise au seuil par défaut : cache relu, aucune mesure non plus
     man = _executer(monkeypatch, _cfg(source, cible, seuil_parole=0.0), FauxWhisper([]))
     assert [t["statut"] for t in man["troncons"]] == ["anonymise"] * 3
     man = _executer(monkeypatch, _cfg(source, cible), FauxWhisper([]))
