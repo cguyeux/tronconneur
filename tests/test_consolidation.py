@@ -119,3 +119,31 @@ def test_consolider_deux_fois_met_l_ancien_de_cote(cible_validee):
         consolider(cible_validee, vad=FauxVad(), detecteur=FauxDet(), ecart_max_s=10.0, journal=lambda m: None)
     assert len(list((cible_validee / ".travail").glob("consolide.*"))) == 1
     assert (cible_validee / "consolide" / "manifeste.json").exists()
+
+
+def test_route_http_consolider(cible_validee, monkeypatch):
+    """Le bouton de la page de validation : POST /api/consolider, avec jeton, rend le bilan et écrit consolide/."""
+    import threading
+    import urllib.error
+    import urllib.request
+    from http.server import ThreadingHTTPServer
+    from tronconneur import consolidation
+    from tronconneur.serveur import Application, fabriquer_handler
+    monkeypatch.setattr(consolidation, "_silero", lambda cfg: FauxVad())
+    monkeypatch.setattr(consolidation, "_detecteur", lambda cfg: FauxDet())
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), fabriquer_handler(Application("jeton-test"), {}))
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{srv.server_address[1]}"
+    corps = json.dumps({"cible": str(cible_validee)}).encode()
+    try:
+        with pytest.raises(urllib.error.HTTPError) as e:
+            urllib.request.urlopen(urllib.request.Request(base + "/api/consolider", corps, {"Content-Type": "application/json"}))
+        assert e.value.code == 403
+        req = urllib.request.Request(base + "/api/consolider", corps, {"Content-Type": "application/json", "X-Jeton": "jeton-test"})
+        with urllib.request.urlopen(req) as r:
+            d = json.loads(r.read())
+    finally:
+        srv.shutdown()
+    assert d["n_troncons_valides"] == 3 and d["n_enregistrements"] == 2 and d["n_fusionnes"] == 1
+    assert d["refus"] == {"ecart_parole": 0, "frontiere_entite": 0} and d["dossier"] == "consolide/"
+    assert (cible_validee / "consolide" / "manifeste.json").exists()
