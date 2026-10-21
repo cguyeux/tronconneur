@@ -260,13 +260,6 @@ def fabriquer_handler(app: Application, port_ref: dict):
                     return self._json(app.troncons((q.get("cible") or [""])[0]))
                 if u.path == "/audio":
                     return self._audio(q)
-                if u.path == "/api/consolider":
-                    from .consolidation import consolider
-                    b = consolider(Path(d["cible"]), ecart_max_s=float(d.get("ecart_max_s", 2.0)),
-                                   duree_max_s=float(d.get("duree_max_s", 30.0)), journal=app.etat.log)
-                    return self._json({k: b[k] for k in ("n_troncons_valides", "n_enregistrements", "n_fusionnes", "refus",
-                                                          "duree_troncons_s", "duree_enregistrements_s")}
-                                      | {"n_frontieres": len(b["frontieres_suspectes"]), "dossier": "consolide/"})
                 return self._erreur(404, "route inconnue")
             except (ValueError, KeyError, OSError, RuntimeError, TypeError) as e:
                 return self._erreur(400, str(e))
@@ -287,6 +280,13 @@ def fabriquer_handler(app: Application, port_ref: dict):
                 if u.path == "/api/decision":
                     t = appliquer_decision(Path(d["cible"]), d["nom"], d["decision"], d.get("auteur", ""))
                     return self._json({"ok": True, "validation": t.get("validation"), "fichier": relatif_troncon(t)})
+                if u.path == "/api/consolider":
+                    from .consolidation import consolider
+                    b = consolider(Path(d["cible"]), ecart_max_s=float(d.get("ecart_max_s", 2.0)),
+                                   duree_max_s=float(d.get("duree_max_s", 30.0)), journal=app.etat.log)
+                    return self._json({k: b[k] for k in ("n_troncons_valides", "n_enregistrements", "n_fusionnes", "refus",
+                                                          "duree_troncons_s", "duree_enregistrements_s")}
+                                      | {"n_frontieres": len(b["frontieres_suspectes"]), "dossier": "consolide/"})
                 return self._erreur(404, "route inconnue")
             except (ValueError, KeyError, OSError, RuntimeError, TypeError) as e:
                 return self._erreur(400, str(e))
