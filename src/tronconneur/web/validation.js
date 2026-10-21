@@ -135,6 +135,18 @@ document.addEventListener("keydown", (e) => {
   else if (k === "arrowdown" || k === "j") { e.preventDefault(); suivant(); }
   else if (k === "arrowup" || k === "k") { e.preventDefault(); if (COURANT > 0) { COURANT--; marquerCourant(); } }
 });
+$("consolider").addEventListener("click", async () => {
+  const b = $("consolider"), e = $("consolide-etat");
+  b.disabled = true;
+  e.textContent = "Consolidation en cours (chargement des modèles, une à deux minutes)…";
+  try {
+    const r = await api("/api/consolider", { cible: DONNEES.cible });
+    e.textContent = `${r.n_troncons_valides} tronçons validés regroupés en ${r.n_enregistrements} enregistrements ` +
+      `(${r.n_fusionnes} fusionnés ; refusés : ${r.refus.ecart_parole} écarts avec parole, ${r.refus.frontiere_entite} jointures révélant un identifiant). ` +
+      `Résultat dans ${r.dossier}`;
+  } catch (err) { e.textContent = "Échec : " + err.message; }
+  b.disabled = false;
+});
 $("seulement-attente").addEventListener("change", () => { COURANT = 0; rendre(); });
 
 if (!CIBLE) { $("erreur").textContent = "Aucune cible indiquée dans l'adresse."; $("erreur").hidden = false; }

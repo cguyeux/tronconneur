@@ -26,6 +26,13 @@
       <label class="choix"><input type="checkbox" id="auto" checked> lecture automatique du suivant</label>
       <label class="choix"><input type="checkbox" id="seulement-attente"> n'afficher que ceux à écouter</label></p>
   </section>
+  <section class="carte">
+    <details>
+      <summary><b>Corpus consolidé</b> : des enregistrements plus longs, une fois la validation terminée</summary>
+      <p class="note">Quand un tronçon a été écarté entre deux tronçons validés, ceux-ci restent courts. Le corpus consolidé refusionne les tronçons <b>validés</b> qui se suivent dans l'appel (A+B d'un côté, D+E+F de l'autre), en recoupant l'enregistrement d'origine plutôt qu'en recollant les fichiers, et seulement si l'écart entre eux ne contient pas de parole et si le texte joint ne révèle aucun identifiant. Résultat dans <code>consolide/</code>, à côté de <code>final/</code>, qui reste inchangé. Peut être relancé après de nouvelles validations.</p>
+      <p><button id="consolider" type="button">Produire le corpus consolidé</button> <span class="note" id="consolide-etat"></span></p>
+    </details>
+  </section>
   <div class="onglets" id="onglets"></div>
   <div class="erreur" id="erreur" hidden></div>
   <div id="liste"></div>

@@ -76,6 +76,20 @@ def _redecider(a) -> int:
     return _executer(cfg, a.threads, redecision=True)
 
 
+def _consolider(a) -> int:
+    """Produit `<cible>/consolide/` : les tronçons VALIDÉS refusionnés en enregistrements plus longs, recoupés dans l'appel
+    d'origine (voir `consolidation.py`)."""
+    from .consolidation import consolider
+    try:
+        b = consolider(a.cible, ecart_max_s=a.ecart_max, duree_max_s=a.duree_max, threads=a.threads)
+    except (OSError, KeyError, ValueError, RuntimeError) as e:
+        print(f"échec : {e}", file=sys.stderr)
+        return 1
+    print(f"{b['n_troncons_valides']} tronçons validés -> {b['n_enregistrements']} enregistrements "
+          f"({b['n_fusionnes']} fusionnés), refus : {b['refus']}")
+    return 0
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="tronconneur", description=f"Tronçonneur d'appels d'urgence {__version__}")
     sub = ap.add_subparsers(dest="cmd")
@@ -106,6 +120,11 @@ def main(argv=None) -> int:
     r.add_argument("--seuil-confiance", type=float, default=0.55, help="confiance ASR minimale d'un tronçon anonymisé")
     r.add_argument("--beam-size", type=int, default=5, help="faisceau de décodage Whisper : 5 qualité, 1 rapide")
     r.add_argument("--threads", type=int, default=0)
+    c = sub.add_parser("consolider", help="refusionner les tronçons validés voisins en enregistrements plus longs (consolide/)")
+    c.add_argument("cible")
+    c.add_argument("--ecart-max", type=float, default=2.0, help="écart maximal sans parole entre deux tronçons joints (s)")
+    c.add_argument("--duree-max", type=float, default=30.0, help="durée maximale d'un enregistrement (s) ; 0 = sans limite")
+    c.add_argument("--threads", type=int, default=0)
     d = sub.add_parser("redecider", help="recalculer le tri d'une cible déjà transcrite, sans retranscrire")
     d.add_argument("cible")
     d.add_argument("--identifiants", default=None, help="autre option de détection (voir `tronconneur modeles`)")
@@ -119,6 +138,8 @@ def main(argv=None) -> int:
         return _run(a)
     if a.cmd == "redecider":
         return _redecider(a)
+    if a.cmd == "consolider":
+        return _consolider(a)
     from .serveur import servir
     if a.cmd == "valider":
         servir(port=a.port, page="validation.html", cible=a.cible)

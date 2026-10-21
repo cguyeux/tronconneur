@@ -56,8 +56,14 @@ compressées (magasin d'images containerd) ; le téléchargement passe en plus p
 4. Quand la passe est finie, ouvrir la page de validation : chaque tronçon jugé anonyme s'écoute (Espace), se valide (V)
    ou s'invalide (I) ; une décision s'annule (U). Les tronçons validés sont déplacés dans `final/<langue>/` de la cible, avec
    leur transcription ; les tronçons invalidés dans `rejete/` ; ceux que l'outil a écartés restent dans `non_anonymise/`.
-5. Les résultats sont dans `/srv/tronconneur/cible/<nom de la cible>` sur le serveur : `final/` est le corpus
-   désensibilisé ; `README.md` et `manifeste.json` y gardent la correspondance avec les appels d'origine, et sont donc
+5. Une fois la validation terminée, le bouton « Produire le corpus consolidé » de la page de validation (ou
+   `tronconneur consolider <cible>`) refusionne les tronçons validés qui se suivent dans l'appel, pour obtenir des
+   enregistrements plus longs : si C a été écarté dans A B C D E F, on obtient A+B et D+E+F. L'audio est recoupé dans
+   l'appel d'origine, sans recollage des fichiers, et seulement si l'écart entre deux tronçons ne contient pas de parole
+   et si le détecteur ne trouve rien dans le texte joint ; au plus 30 s par enregistrement. Résultat dans `consolide/`,
+   à côté de `final/` qui ne change pas ; on peut relancer après de nouvelles validations.
+6. Les résultats sont dans `/srv/tronconneur/cible/<nom de la cible>` sur le serveur : `final/` (tronçons) et `consolide/`
+   (enregistrements plus longs) sont le corpus désensibilisé ; `README.md` et `manifeste.json` y gardent la correspondance avec les appels d'origine, et sont donc
    sensibles.
 
 La détection des identifiants est une aide au tri, pas une garantie : la validation à l'écoute est ce qui rend un tronçon
@@ -66,9 +72,9 @@ publiable. Un tronçon invalidé n'est jamais perdu : il est déplacé, pas supp
 ## Mise à jour, arrêt, désinstallation
 
 ```
-sudo VERSION=0.3.0a4 sh install.sh maj     # nouvelle version (ici 0.3.0a4, à adapter) : les données ne bougent pas
+sudo VERSION=0.3.0a5 sh install.sh maj     # nouvelle version (ici 0.3.0a5, à adapter) : les données ne bougent pas
 sudo sh install.sh arreter
-sudo docker rm -f tronconneur && sudo docker image rm tronconneur:0.3.0a4    # désinstaller ; /srv/tronconneur reste
+sudo docker rm -f tronconneur && sudo docker image rm tronconneur:0.3.0a5    # désinstaller ; /srv/tronconneur reste
 ```
 
 ## Sécurité, en deux mots
