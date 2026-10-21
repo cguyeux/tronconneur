@@ -11,6 +11,7 @@ Seuls des modèles à licence redistribuable figurent ici, puisqu'ils sont embar
 from __future__ import annotations
 
 import os
+import subprocess
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -132,6 +133,49 @@ OPTIONS: list[Option] = [
 OPTIONS_PAR_ID = {o.id: o for o in OPTIONS}
 
 
+@dataclass(frozen=True)
+class Profil:
+    """Un profil range les choix par étape selon la puissance de la machine. Il ne vit pas dans `Config` (donc dans aucune
+    empreinte) : il ne fait que remplir les réglages ; seule la configuration obtenue fait foi pour la reprise."""
+    id: str
+    libelle: str
+    mode: str
+    materiel: str                       # machine visée, en clair
+    options: dict                       # étape -> identifiant d'option (lid, vad, asr, identifiants)
+    beam_size: int
+    note: str = ""
+
+    def reglages(self) -> dict:
+        return {"mode": self.mode, **self.options, "beam_size": self.beam_size}
+
+
+# Le tri des identifiants est le MÊME partout (GLiNER + règles, calibré par la décision 4) : le niveau de désensibilisation
+# d'un corpus ne doit pas dépendre de la machine qui l'a produit. Seules varient les étapes qui coûtent du calcul, langue
+# et transcription (65 % du temps). Les écarts de qualité entre profils sont ATTENDUS, pas mesurés sur des appels réels.
+# L'union GLiNER ∪ XLM-R n'est donc pas réservée à gpu_haut : mesurée sur la 911 (P1.15), elle n'ajoute aucune fuite connue
+# (0 nette sur 1, 1 plausible sur 3, par un faux positif) et écarte 7 tronçons propres sur 208, des noms de voiture ou d'indicatif.
+PROFILS: list[Profil] = [
+    Profil("base", "Ordinateur de base", "portable", "portable ordinaire : moins de 8 cœurs ou moins de 16 Go de mémoire",
+           {"lid": "lid-whisper-small", "vad": "vad-silero-rappel", "asr": "asr-whisper-small",
+            "identifiants": "id-gliner"}, 1,
+           "Whisper small int8 et décodage à une hypothèse : le plus rapide, donc le moins exact ; plus de tronçons "
+           "écartés faute de confiance."),
+    Profil("cpu", "Ordinateur musclé (processeur)", "portable", "station ou serveur : au moins 8 cœurs et 16 Go de mémoire, sans GPU",
+           {"lid": "lid-whisper-turbo", "vad": "vad-silero-rappel", "asr": "asr-whisper-turbo",
+            "identifiants": "id-gliner"}, 5,
+           "Whisper large-v3-turbo int8, faisceau de 5 : réglage de référence de l'outil."),
+    Profil("gpu", "Carte graphique classique", "gpu", "GPU NVIDIA de moins de 24 Go (portable ou poste de travail)",
+           {"lid": "lid-whisper-turbo-gpu", "vad": "vad-silero-rappel", "asr": "asr-whisper-turbo-gpu",
+            "identifiants": "id-gliner"}, 5,
+           "Whisper large-v3-turbo fp16 : tient sous 4 Go de mémoire graphique."),
+    Profil("gpu_haut", "Carte graphique haut de gamme", "gpu", "GPU NVIDIA d'au moins 24 Go (A100, H100, RTX 3090/4090)",
+           {"lid": "lid-whisper-large-v3", "vad": "vad-silero-rappel", "asr": "asr-whisper-large-v3",
+            "identifiants": "id-gliner"}, 5,
+           "Whisper large-v3 fp16 : le meilleur modèle du catalogue, que seule une carte rapide rend praticable."),
+]
+PROFILS_PAR_ID = {p.id: p for p in PROFILS}
+
+
 def options(etape: str, mode: str) -> list[Option]:
     """Options d'une étape pour un mode, dans l'ordre de qualité attendue."""
     return [o for o in OPTIONS if o.etape == etape and mode in o.modes]
@@ -195,3 +239,56 @@ def gpu_disponible() -> tuple[bool, str]:
     if not ok:
         return False, f"{n} carte(s) CUDA, mais {motif}"
     return True, f"{n} carte(s) CUDA, {motif}"
+
+
+def materiel() -> dict:
+    """Ressources visibles par le processus : cœurs (affinité, donc quota d'un conteneur), mémoire vive et mémoire
+    graphique en Go. Une valeur inconnue vaut None."""
+    try:
+        coeurs = len(os.sched_getaffinity(0))
+    except AttributeError:                                    # pragma: no cover - macOS, Windows
+        coeurs = os.cpu_count()
+    try:
+        ram = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 2**30
+    except (ValueError, OSError, AttributeError):             # pragma: no cover - dépend de la plateforme
+        ram = None
+    vram = None
+    try:
+        r = subprocess.run(["nvidia-smi", "--query-gpu=memory.total", "--format=csv,noheader,nounits"],
+                           capture_output=True, text=True, timeout=10)
+        mesures = [float(v) / 1024 for v in r.stdout.split()] if r.returncode == 0 else []
+        vram = max(mesures) if mesures else None
+    except (OSError, ValueError, subprocess.SubprocessError):  # pragma: no cover - pas de pilote NVIDIA
+        pass
+    return {"coeurs": coeurs, "ram_go": ram, "vram_go": vram}
+
+
+def profil_disponible(p: Profil) -> tuple[bool, str]:
+    """Un profil est utilisable si son mode l'est et si chaque modèle de ses options est installé."""
+    if p.mode == "gpu":
+        ok, motif = gpu_disponible()
+        if not ok:
+            return False, motif
+    for oid in p.options.values():
+        ok, motif = option_disponible(OPTIONS_PAR_ID[oid])
+        if not ok:
+            return False, motif
+    return True, ""
+
+
+def profil_conseille(m: dict | None = None) -> str:
+    """Profil le plus fort que la machine tient : GPU de 24 Go ou plus, GPU plus petit, processeur musclé, sinon base.
+    Seuls comptent les profils réellement utilisables (mode et modèles présents)."""
+    m = m or materiel()
+    ordre = []
+    if (m.get("vram_go") or 0) >= 24:
+        ordre.append("gpu_haut")
+    if m.get("vram_go"):
+        ordre.append("gpu")
+    if (m.get("coeurs") or 0) >= 8 and (m.get("ram_go") or 0) >= 16:
+        ordre.append("cpu")
+    ordre.append("base")
+    for pid in ordre:
+        if profil_disponible(PROFILS_PAR_ID[pid])[0]:
+            return pid
+    return "base"

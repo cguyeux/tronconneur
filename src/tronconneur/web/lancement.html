@@ -14,6 +14,25 @@
 </header>
 <main>
 <div id="formulaire">
+  <details class="aide carte-aide" id="aide-generale">
+    <summary>Comment fonctionne le tronçonneur ?</summary>
+    <p>L'outil transforme un répertoire d'enregistrements d'appels en un <b>corpus désensibilisé</b> : de courts extraits
+      (« tronçons », de la taille d'une phrase) dont aucun ne contient d'information permettant d'identifier une personne.
+      Tout se passe sur cet ordinateur, rien n'est envoyé sur Internet.</p>
+    <ol>
+      <li><b>Langue</b> : l'outil écoute le début de chaque appel et reconnaît sa langue parmi celles cochées (section 4).</li>
+      <li><b>Découpage</b> : chaque appel est coupé en tronçons de 1,5 à 15 secondes, aux silences ou aux changements de locuteur.</li>
+      <li><b>Transcription</b> : chaque tronçon est mis par écrit par un modèle de reconnaissance de la parole (Whisper).</li>
+      <li><b>Tri</b> : tout tronçon dont le texte contient un identifiant (nom, adresse, numéro, âge…) est <b>écarté en
+        entier</b>, sans être caviardé ; un tronçon mal transcrit est écarté aussi, puisqu'on ne peut pas y vérifier l'absence d'identifiant.</li>
+      <li><b>Écoute</b> : une personne écoute chacun des tronçons restants dans la page de validation et confirme
+        (« valide ») ou rejette (« invalide »). Seuls les tronçons validés vont dans le dossier <code>final/</code>,
+        le seul destiné à sortir du service.</li>
+    </ol>
+    <p>Le tri automatique est prudent mais pas infaillible : c'est l'écoute humaine qui garantit le corpus. Pour un premier
+      essai, il suffit de choisir les deux répertoires et de garder les réglages proposés, puis de cliquer sur « Go ».</p>
+  </details>
+
   <section class="carte">
     <h2>1. Répertoires</h2>
     <div class="ligne"><label class="titre" for="source">Appels à traiter (source)</label>
@@ -23,11 +42,35 @@
     <div class="ligne"><label class="titre" for="cible">Résultats (cible)</label>
       <input type="text" id="cible" placeholder="répertoire vide ou nouveau">
       <button data-parcourir="cible">Parcourir…</button></div>
+    <details class="aide"><summary>Que mettre dans ces répertoires ?</summary>
+      <p><b>Source</b> : le répertoire qui contient les enregistrements (<code>.wav</code>, <code>.mp3</code>, <code>.flac</code>…),
+        sous-répertoires compris. Il n'est jamais modifié.</p>
+      <p><b>Cible</b> : un répertoire vide ou inexistant, où l'outil range les résultats : un dossier par langue
+        (<code>anonymise/</code> à écouter, <code>non_anonymise/</code> écartés par l'outil, <code>rejete/</code> rejetés à l'écoute),
+        <code>final/</code> pour les tronçons validés, et un <code>manifeste.json</code> qui relie chaque tronçon à son appel
+        d'origine. Ce manifeste est <b>sensible</b> : il doit rester dans le service.</p>
+    </details>
     <div class="ligne note">La cible doit être vide ou ne pas exister ; elle sera créée. Relancer sur la même cible avec les mêmes réglages reprend un traitement interrompu ; relancer en ne changeant que la détection des identifiants (section 5) recalcule le tri sans retranscrire et déplace les tronçons concernés.</div>
   </section>
 
   <section class="carte">
-    <h2>2. Mode de calcul</h2>
+    <h2>2. Profil de la machine</h2>
+    <p class="note">Un profil choisit d'un coup les modèles et le mode de calcul adaptés à la puissance de l'ordinateur.
+      Celui que l'outil conseille est présélectionné d'après ce qu'il a détecté.</p>
+    <div class="ligne"><label class="titre" for="profil">Profil</label><select id="profil"></select></div>
+    <div class="note" id="info-profil"></div>
+    <details class="aide"><summary>Quel profil choisir ?</summary>
+      <div class="tableau-defilant"><table class="profils" id="table-profils"></table></div>
+      <p>Plus le profil est fort, plus le modèle de transcription est gros : il transcrit mieux, donc moins de tronçons
+        sont écartés faute de confiance, mais il demande plus de calcul. Sur un ordinateur de base, un gros modèle
+        fonctionnerait aussi, seulement beaucoup plus lentement (des heures pour quelques dizaines d'appels).</p>
+      <p>La <b>détection des identifiants est la même dans tous les profils</b> : le niveau de protection du corpus ne
+        dépend pas de la machine. Un profil indisponible l'est parce que la carte graphique ou ses modèles manquent.</p>
+      <p>À titre indicatif, sur deux appels d'essai et 4 cœurs, le profil de base a traité les appels en 70 secondes et le
+        profil musclé en 7 minutes, en gardant 11 tronçons à écouter sur 24 contre 14. Ces écarts n'ont pas encore été
+        mesurés sur un vrai lot d'appels d'urgence. Toucher à un réglage plus bas repasse en « choix libre ».</p>
+    </details>
+    <h3 class="sous-titre">Mode de calcul</h3>
     <label class="choix"><input type="radio" name="mode" value="portable" checked> Ordinateur portable (processeur)</label>
     <label class="choix"><input type="radio" name="mode" value="gpu"> Carte graphique NVIDIA (GPU)</label>
     <div class="note" id="info-gpu"></div>
@@ -35,6 +78,22 @@
 
   <section class="carte">
     <h2>3. Modèles par étape</h2>
+    <details class="aide"><summary>À quoi sert chaque étape ?</summary>
+      <dl>
+        <dt>Identification de la langue</dt><dd>Reconnaît la langue de l'appel pour le ranger et imposer cette langue à la
+          transcription. Un petit modèle suffit souvent ; un gros se trompe moins sur les appels courts ou bruités.</dd>
+        <dt>Découpage</dt><dd><b>Détection de parole</b> (VAD) : coupe aux silences ; c'est le choix conseillé, réglé pour le
+          téléphone. <b>Diarisation</b> : coupe à chaque changement de locuteur (opérateur, appelant), plus lent. <b>Les
+          deux</b> : tronçons d'un seul locuteur et sans silence, plus courts.</dd>
+        <dt>Transcription</dt><dd>Met chaque tronçon par écrit. C'est l'étape la plus longue et celle dont dépend la qualité
+          du tri : un texte faux peut masquer un identifiant, d'où l'écartement des tronçons peu sûrs.</dd>
+        <dt>Décodage</dt><dd>Le modèle compare plusieurs hypothèses de texte (faisceau de 5) ou n'en garde qu'une (plus
+          rapide, un peu moins exact).</dd>
+        <dt>Détection des identifiants</dt><dd><b>GLiNER</b> repère dans le texte les noms, lieux, dates… ; les
+          <b>règles</b> attrapent ce qui a une forme fixe (numéros dictés chiffre par chiffre, plaques, courriels). L'union
+          avec XLM-R écarte davantage de tronçons ; les règles seules laissent passer des noms et sont déconseillées.</dd>
+      </dl>
+    </details>
     <p class="note">Dans chaque liste, les modèles sont rangés par qualité <em>attendue</em>, la meilleure en tête. Cet ordre vient de la littérature et du banc d'essai IAppels ; il n'a pas été mesuré sur vos appels.</p>
     <div class="ligne"><label class="titre" for="lid">Identification de la langue</label><select id="lid"></select></div>
     <div class="ligne"><span class="titre" style="min-width:170px;font-weight:600">Découpage</span>
@@ -53,7 +112,8 @@
   <section class="carte">
     <h2>4. Langues reconnues</h2>
     <div class="grille" id="langues"></div>
-    <p class="note">Un appel dont la langue n'est pas reconnue avec assez de confiance va dans le dossier <code>autre</code>.</p>
+    <p class="note">Ne cocher que les langues réellement présentes : chaque langue de plus est une occasion de confusion.
+      Un appel dont la langue n'est pas reconnue avec assez de confiance va dans le dossier <code>autre</code>.</p>
     <label class="choix"><input type="checkbox" id="lid_par_troncon"> Vérifier aussi la langue de chaque tronçon (appels mélangeant deux langues, par exemple un opérateur francophone et un appelant étranger ; plus lent)</label>
   </section>
 
@@ -61,14 +121,20 @@
     <h2>5. Ce qui rend un tronçon non anonyme</h2>
     <p class="note">Tout tronçon où l'une des catégories cochées est détectée est écarté en entier. Un tronçon mal transcrit (confiance trop basse, texte vide ou douteux) est écarté aussi, car on ne peut pas y vérifier l'absence d'identifiant.</p>
     <div class="grille" id="categories"></div>
-    <p class="note">« Maladies » et « communes » sont décochées par défaut : en secours à personne, presque chaque phrase en contient, et les cocher viderait le corpus.</p>
+    <p class="note">« Communes » est décochée par défaut : un nom de ville seul identifie rarement quelqu'un, et le cocher
+      écarterait une grande part du corpus. Les données de santé (« maladie ») sont cochées, car elles sont sensibles au sens
+      du RGPD ; les décocher garde beaucoup plus de tronçons en secours à personne, au prix de ce risque.</p>
     <div class="ligne"><label class="titre" for="seuil">Confiance minimale de la transcription</label>
       <input type="number" id="seuil" min="0" max="1" step="0.05" value="0.55"></div>
+    <p class="note">Entre 0 et 1 : la certitude moyenne du modèle sur son propre texte. Plus haut, on écarte plus de tronçons
+      douteux ; plus bas, on en garde davantage à écouter. 0,55 est la valeur conseillée.</p>
     <div class="ligne"><label class="titre" for="format">Format des tronçons</label>
       <select id="format"><option value="source">comme le fichier d'origine (wav ou mp3)</option><option value="wav">wav</option><option value="mp3">mp3</option></select></div>
   </section>
 
   <div class="erreur" id="erreur" hidden></div>
+  <p class="note">Le traitement peut durer longtemps (de quelques minutes à plusieurs heures selon le nombre d'appels et le
+    profil). Il peut être arrêté à tout moment : relancé sur la même cible avec les mêmes réglages, il reprend là où il s'était arrêté.</p>
   <div class="ligne"><button class="principal" id="go">Go</button>
     <a href="#" id="lien-validation" hidden>Reprendre la validation du dernier traitement</a></div>
 </div>

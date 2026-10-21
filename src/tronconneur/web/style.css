@@ -51,6 +51,22 @@ pre.journal { background: var(--code); border-radius: 8px; padding: 10px; max-he
 .chiffres { display: flex; gap: 20px; flex-wrap: wrap; margin: 8px 0; }
 .chiffres div b { font-size: 18px; display: block; }
 code { background: var(--code); padding: 1px 5px; border-radius: 4px; font-size: 13px; }
+/* aide repliable */
+details.aide { margin: 8px 0; font-size: 14px; }
+details.aide summary { cursor: pointer; color: var(--focus); font-weight: 600; font-size: 13.5px; }
+details.aide[open] { background: var(--fond); border: 1px solid var(--bord); border-radius: 8px; padding: 8px 12px; }
+details.aide p, details.aide ol, details.aide dl { margin: 8px 0; }
+details.aide dt { font-weight: 600; margin-top: 6px; }
+details.aide dd { margin: 2px 0 0 14px; }
+details.carte-aide { background: var(--carte); border: 1px solid var(--bord); border-radius: 10px; padding: 12px 18px;
+  margin: 0 0 14px; }
+details.carte-aide summary { font-size: 15px; }
+h3.sous-titre { font-size: 14px; margin: 14px 0 6px; }
+table.profils { border-collapse: collapse; width: 100%; font-size: 13px; margin: 6px 0; }
+table.profils th, table.profils td { border-bottom: 1px solid var(--bord); padding: 5px 6px; text-align: left; vertical-align: top; }
+table.profils tr.conseille td { font-weight: 600; }
+table.profils tr.indispo td { color: var(--doux); }
+.tableau-defilant { overflow-x: auto; }
 /* explorateur de dossiers */
 dialog { border: 1px solid var(--bord); border-radius: 10px; background: var(--carte); color: var(--texte); width: min(720px, 94vw);
   padding: 0; }

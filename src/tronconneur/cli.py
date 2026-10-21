@@ -15,6 +15,12 @@ def _modeles(_a) -> int:
         print(f"  [{'x' if catalogue.modele_present(m.id) else ' '}] {m.id:32} {m.pack:8} {m.licence:12} {m.libelle}")
     ok, motif = catalogue.gpu_disponible()
     print(f"Mode GPU : {'disponible' if ok else 'indisponible'} ({motif})")
+    m = catalogue.materiel()
+    print(f"Machine : {m['coeurs']} cœurs, {m['ram_go'] and round(m['ram_go'])} Go de mémoire, "
+          f"GPU {str(round(m['vram_go'])) + ' Go' if m['vram_go'] else 'absent'} ; profil conseillé : {catalogue.profil_conseille(m)}")
+    for pr in catalogue.PROFILS:
+        ok, motif = catalogue.profil_disponible(pr)
+        print(f"  profil {pr.id:9} {pr.libelle} : {'disponible' if ok else 'indisponible (' + motif + ')'}")
     for e in catalogue.ETAPES:
         for mode in catalogue.MODES:
             opts = catalogue.options(e, mode)
@@ -41,14 +47,27 @@ def _executer(cfg, threads: int, redecision: bool = False) -> int:
 
 def _run(a) -> int:
     from .pipeline import Config
-    cfg = Config(source=a.source, cible=a.cible, mode=a.mode, decoupage=a.decoupage,
+    pr = None
+    if a.profil:
+        pr = catalogue.PROFILS_PAR_ID[catalogue.profil_conseille() if a.profil == "auto" else a.profil]
+        ok, motif = catalogue.profil_disponible(pr)
+        if not ok:
+            print(f"échec : profil {pr.id} indisponible ({motif})", file=sys.stderr)
+            return 1
+        print(f"profil {pr.id} : {pr.libelle}", flush=True)
+        if a.mode and a.mode != pr.mode:                              # --mode explicite contraire au profil
+            print(f"échec : --mode {a.mode} contredit le profil {pr.id} ({pr.mode})", file=sys.stderr)
+            return 1
+    cfg = Config(source=a.source, cible=a.cible, mode=pr.mode if pr else (a.mode or "portable"), decoupage=a.decoupage,
                  langues=a.langues.split(",") if a.langues else Config.__dataclass_fields__["langues"].default_factory(),
                  lid_par_troncon=a.lid_par_troncon, format=a.format, seuil_confiance=a.seuil_confiance,
-                 beam_size=a.beam_size)
+                 beam_size=a.beam_size if a.beam_size is not None else (pr.beam_size if pr else 5))
     for etape in ("lid", "vad", "diarisation", "asr", "identifiants"):
         v = getattr(a, etape)
         if v:
             setattr(cfg, etape, v)
+        elif pr and etape in pr.options:
+            setattr(cfg, etape, pr.options[etape])
         else:
             dispo = [o for o in catalogue.options(etape, a.mode) if catalogue.option_disponible(o)[0]]
             if dispo:
@@ -109,7 +128,10 @@ def main(argv=None) -> int:
     r = sub.add_parser("run", help="traiter un répertoire sans interface")
     r.add_argument("--source", required=True)
     r.add_argument("--cible", required=True)
-    r.add_argument("--mode", choices=catalogue.MODES, default="portable")
+    r.add_argument("--profil", choices=["auto", *catalogue.PROFILS_PAR_ID], default=None,
+                   help="profil de machine : réglages par étape selon la puissance (auto : le plus fort que la machine tient) ; "
+                        "les options données à part l'emportent")
+    r.add_argument("--mode", choices=catalogue.MODES, default=None, help="portable (défaut) ou gpu")
     r.add_argument("--decoupage", choices=["vad", "diarisation", "les_deux"], default="vad")
     for e in ("lid", "vad", "diarisation", "asr", "identifiants"):
         r.add_argument(f"--{e}", default=None, help="identifiant d'option (voir `tronconneur modeles`)")
@@ -118,7 +140,7 @@ def main(argv=None) -> int:
     r.add_argument("--lid-par-troncon", action="store_true")
     r.add_argument("--format", choices=["source", "wav", "mp3"], default="source")
     r.add_argument("--seuil-confiance", type=float, default=0.55, help="confiance ASR minimale d'un tronçon anonymisé")
-    r.add_argument("--beam-size", type=int, default=5, help="faisceau de décodage Whisper : 5 qualité, 1 rapide")
+    r.add_argument("--beam-size", type=int, default=None, help="faisceau de décodage Whisper : 5 qualité (défaut), 1 rapide")
     r.add_argument("--threads", type=int, default=0)
     c = sub.add_parser("consolider", help="refusionner les tronçons validés voisins en enregistrements plus longs (consolide/)")
     c.add_argument("cible")

@@ -204,3 +204,45 @@ def test_seuil_gliner_par_categorie():
     d.labels = etiquettes_gliner(d.categories)
     assert [x.categorie for x in d.detecter("1990 Jean Dupont")] == ["date"]
     assert "maladie" in DEFAUT
+
+
+# ---------- profils de machine ----------
+def test_profils_references_valides():
+    from tronconneur import catalogue
+    assert list(catalogue.PROFILS_PAR_ID) == ["base", "cpu", "gpu", "gpu_haut"]
+    for p in catalogue.PROFILS:
+        assert p.mode in catalogue.MODES and 1 <= p.beam_size <= 10
+        for etape, oid in p.options.items():
+            o = catalogue.OPTIONS_PAR_ID[oid]
+            assert o.etape == etape and p.mode in o.modes, (p.id, etape, oid)
+    # le tri des identifiants ne dépend pas de la machine
+    assert len({p.options["identifiants"] for p in catalogue.PROFILS}) == 1
+
+
+def test_profils_du_plus_leger_au_plus_fort():
+    from tronconneur import catalogue
+    taille = {m.id: m.taille_mo for m in catalogue.MODELES.values()}
+    poids = [taille[catalogue.OPTIONS_PAR_ID[p.options["asr"]].modeles[0]] for p in catalogue.PROFILS]
+    assert poids == sorted(poids)
+
+
+@pytest.mark.parametrize("m, gpu, attendu", [
+    ({"coeurs": 4, "ram_go": 8, "vram_go": None}, False, "base"),
+    ({"coeurs": 16, "ram_go": 64, "vram_go": None}, False, "cpu"),
+    ({"coeurs": 16, "ram_go": 8, "vram_go": None}, False, "base"),
+    ({"coeurs": 8, "ram_go": 32, "vram_go": 8}, True, "gpu"),
+    ({"coeurs": 64, "ram_go": 125, "vram_go": 40}, True, "gpu_haut"),
+    ({"coeurs": 64, "ram_go": 125, "vram_go": 40}, False, "cpu"),         # carte vue mais CUDA inutilisable
+])
+def test_profil_conseille(monkeypatch, m, gpu, attendu):
+    from tronconneur import catalogue
+    monkeypatch.setattr(catalogue, "option_disponible", lambda o: (True, ""))
+    monkeypatch.setattr(catalogue, "gpu_disponible", lambda: (gpu, ""))
+    assert catalogue.profil_conseille(m) == attendu
+
+
+def test_profil_indisponible_si_modele_absent(monkeypatch):
+    from tronconneur import catalogue
+    monkeypatch.setattr(catalogue, "modele_present", lambda mid: mid != "whisper-small-int8")
+    ok, motif = catalogue.profil_disponible(catalogue.PROFILS_PAR_ID["base"])
+    assert not ok and "whisper-small-int8" in motif

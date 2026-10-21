@@ -103,7 +103,13 @@ class Application:
                     if ok and e not in defauts[m]:
                         defauts[m][e] = o.id
                 etapes[e][m] = opts
+        profils = []
+        for pr in catalogue.PROFILS:
+            ok, motif = catalogue.profil_disponible(pr)
+            profils.append({"id": pr.id, "libelle": pr.libelle, "materiel": pr.materiel, "note": pr.note,
+                            "dispo": ok, "motif": motif, "reglages": pr.reglages()})
         return {"version": __version__, "plateforme": sys.platform,
+                "profils": profils, "profil_conseille": catalogue.profil_conseille(), "materiel": catalogue.materiel(),
                 "modes": {"portable": {"dispo": True, "motif": "processeur"}, "gpu": {"dispo": gpu_ok, "motif": gpu_motif}},
                 "etapes": etapes, "defauts": defauts, "langues": langues.LANGUES, "langues_defaut": langues.DEFAUT,
                 "categories": CATEGORIES, "categories_defaut": CATEGORIES_DEFAUT,

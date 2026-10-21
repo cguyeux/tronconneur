@@ -72,9 +72,9 @@ publiable. Un tronçon invalidé n'est jamais perdu : il est déplacé, pas supp
 ## Mise à jour, arrêt, désinstallation
 
 ```
-sudo VERSION=0.3.0a5 sh install.sh maj     # nouvelle version (ici 0.3.0a5, à adapter) : les données ne bougent pas
+sudo VERSION=0.3.0a6 sh install.sh maj     # nouvelle version (ici 0.3.0a6, à adapter) : les données ne bougent pas
 sudo sh install.sh arreter
-sudo docker rm -f tronconneur && sudo docker image rm tronconneur:0.3.0a5    # désinstaller ; /srv/tronconneur reste
+sudo docker rm -f tronconneur && sudo docker image rm tronconneur:0.3.0a6    # désinstaller ; /srv/tronconneur reste
 ```
 
 ## Sécurité, en deux mots

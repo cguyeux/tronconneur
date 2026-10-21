@@ -13,7 +13,7 @@
 #   PORT=8765                     port d'écoute sur le serveur
 #   ADRESSE=                      adresse du serveur sur laquelle publier le port (vide : toutes les interfaces ;
 #                                 192.168.x.y pour le seul réseau local, 127.0.0.1 pour la seule machine)
-#   VERSION=0.3.0a5              version de l'image à installer
+#   VERSION=0.3.0a6              version de l'image à installer
 #   IMAGE_FICHIER=…tar.gz         pour installer depuis un fichier déjà téléchargé au lieu d'Internet
 #   DEPOT=cguyeux/tronconneur     dépôt GitHub qui publie les images
 #   GITHUB_TOKEN=…                nécessaire seulement si le dépôt est privé
@@ -22,7 +22,7 @@ set -eu
 DONNEES=${DONNEES:-/srv/tronconneur}
 PORT=${PORT:-8765}
 ADRESSE=${ADRESSE:-}
-VERSION=${VERSION:-0.3.0a5}
+VERSION=${VERSION:-0.3.0a6}
 DEPOT=${DEPOT:-cguyeux/tronconneur}
 IMAGE=tronconneur:$VERSION
 NOM=tronconneur
@@ -39,7 +39,12 @@ verifier_docker() {
 telecharger() {
   # L'image est publiée en morceaux de moins de 2 Go (limite GitHub) : tronconneur-<version>.tar.gz.partaa, .partab…
   # plus un fichier SHA256SUMS. On télécharge, on vérifie, on recolle.
-  tmp=$(mktemp -d)
+  # Les morceaux (environ 2,4 Go) sont posés dans le dossier de données et non dans /tmp, souvent petit ou en mémoire.
+  mkdir -p "$DONNEES"
+  libre=$(df -Pk "$DONNEES" | awk 'NR==2 {print int($4 / 1048576)}')
+  [ "${libre:-0}" -ge 3 ] || echec "moins de 3 Go libres dans $DONNEES (${libre:-0} Go) : libérer de la place ou poser DONNEES sur un disque plus grand"
+  tmp=$(mktemp -d "$DONNEES/.telechargement.XXXXXX") || echec "impossible de créer un dossier temporaire dans $DONNEES"
+  trap 'rm -rf "$tmp"' EXIT
   base="https://github.com/$DEPOT/releases/download/v$VERSION"
   auth=""
   if [ -n "${GITHUB_TOKEN:-}" ]; then
@@ -50,13 +55,13 @@ telecharger() {
       id=$(printf '%s' "$liste" | tr -d '\n' | sed "s/.*\"id\": *\([0-9]*\),[^{]*\"name\": *\"$nom\".*/\1/")
       dire "téléchargement de $nom…"
       curl -fL --progress-bar -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/octet-stream" \
-        -o "$tmp/$nom" "https://api.github.com/repos/$DEPOT/releases/assets/$id" || echec "téléchargement de $nom"
+        -o "$tmp/$nom" "https://api.github.com/repos/$DEPOT/releases/assets/$id" || echec "téléchargement de $nom (code curl $?, $(df -h "$tmp" | awk 'NR==2 {print $4}') libres dans $tmp)"
     done
   else
     curl -fsSL -o "$tmp/SHA256SUMS" "$base/SHA256SUMS" || echec "version v$VERSION introuvable sur https://github.com/$DEPOT/releases (dépôt privé ? poser GITHUB_TOKEN)"
     for nom in $(awk '{print $2}' "$tmp/SHA256SUMS"); do
       dire "téléchargement de $nom…"
-      curl -fL --progress-bar -o "$tmp/$nom" "$base/$nom" || echec "téléchargement de $nom"
+      curl -fL --progress-bar -o "$tmp/$nom" "$base/$nom" || echec "téléchargement de $nom (code curl $?, $(df -h "$tmp" | awk 'NR==2 {print $4}') libres dans $tmp)"
     done
   fi
   (cd "$tmp" && sha256sum -c SHA256SUMS >/dev/null) || echec "empreintes SHA256 fausses : téléchargement corrompu"
@@ -75,6 +80,7 @@ charger() {
     telecharger
     cat "$tmp"/tronconneur-"$VERSION".tar.gz.part* | docker load >/dev/null     # recollage à la volée, sans copie
     rm -rf "$tmp"
+    trap - EXIT
   fi
   docker image inspect "$IMAGE" >/dev/null 2>&1 || echec "le fichier chargé ne contient pas $IMAGE"
   dire "image $IMAGE chargée"

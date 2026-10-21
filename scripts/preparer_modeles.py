@@ -48,19 +48,40 @@ def telecharger(url: str, dest: Path) -> None:
 def preparer_hf(m: Modele, d: Path) -> str:
     from huggingface_hub import hf_hub_download
     s = m.source
-    with tempfile.TemporaryDirectory(dir=d.parent) as tmp:
-        for f in s["fichiers"]:
-            p = Path(hf_hub_download(s["repo"], f, revision=s["revision"], local_dir=tmp))
-            shutil.copy2(p, d / Path(f).name)
+    for f in s["fichiers"]:                            # via le cache HF : rejouable hors ligne (HF_HUB_OFFLINE=1) une fois rempli
+        shutil.copy2(hf_hub_download(s["repo"], f, revision=s["revision"]), d / Path(f).name)
     if s.get("convertir") == "fp16":                   # quantification int8 destructrice : conversion fp16 à la place
         import onnx
-        from onnxconverter_common import float16
         for f in list(d.glob("*.onnx")):
-            m16 = float16.convert_float_to_float16(onnx.load(str(f)), keep_io_types=True)
+            m16 = poids_fp16(onnx.load(str(f)))
             f.rename(f.with_name(f.stem + ".fp32.tmp"))
             onnx.save(m16, str(d / "model.onnx"))
             f.with_name(f.stem + ".fp32.tmp").rename(d.parent / f"{m.id}.source_fp32.onnx")   # gardé hors du modèle
     return s["revision"]
+
+
+def poids_fp16(m):
+    """Poids stockés en fp16, calcul resté en fp32 : chaque grand initialiseur flottant devient un tenseur fp16 suivi d'un
+    `Cast` vers fp32. Le graphe garde ses types, donc ORT le charge sur n'importe quel processeur ; la taille est celle d'un
+    fp16. `onnxconverter_common.float16.convert_float_to_float16` produit, lui, un graphe que ORT refuse de charger
+    (types `Cast`/`Div` incohérents sur le XLM-R de bardsai, essai du 2026-10-21). Mesure : 157 empans sur 800 phrases,
+    identiques au fp32 (rappel et précision 1,0, aucune phrase perdue)."""
+    import numpy as np
+    from onnx import TensorProto, helper, numpy_helper
+    g, casts = m.graph, []
+    for init in list(g.initializer):
+        if init.data_type != TensorProto.FLOAT or int(np.prod(init.dims)) < 1024:
+            continue
+        a = numpy_helper.to_array(init)
+        if np.abs(a).max() >= 6e4:                     # hors de la plage fp16 : laissé en fp32
+            continue
+        g.initializer.remove(init)
+        g.initializer.append(numpy_helper.from_array(a.astype(np.float16), init.name + "__fp16"))
+        casts.append(helper.make_node("Cast", [init.name + "__fp16"], [init.name], name="cast_" + init.name,
+                                      to=TensorProto.FLOAT))
+    for n in reversed(casts):                          # en tête de graphe : avant tout consommateur
+        g.node.insert(0, n)
+    return m
 
 
 def preparer_url(m: Modele, d: Path) -> str:

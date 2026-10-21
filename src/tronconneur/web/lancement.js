@@ -27,6 +27,58 @@ function remplirSelects() {
   $("ligne-diarisation").hidden = d === "vad";
 }
 
+// Un profil règle d'un coup le mode, les modèles et le faisceau ; toucher ensuite à un réglage repasse en « choix libre ».
+let appliquantProfil = false;
+function remplirProfils() {
+  const sel = $("profil");
+  sel.innerHTML = "";
+  sel.append(el("option", { value: "" }, "Choix libre (réglages ci-dessous)"));
+  for (const p of CAT.profils) {
+    sel.append(el("option", { value: p.id, disabled: !p.dispo }, `${p.libelle}${p.dispo ? "" : " (indisponible)"}`));
+  }
+  $("info-profil").textContent = texteMachine();
+  remplirTableProfils();
+}
+
+function libelleOption(etape, mode, id) {
+  const o = (CAT.etapes[etape][mode] || []).find((x) => x.id === id);
+  return o ? o.libelle : id;
+}
+
+function remplirTableProfils() {
+  const t = $("table-profils");
+  t.innerHTML = "";
+  t.append(el("tr", {}, el("th", {}, "Profil"), el("th", {}, "Pour quelle machine"), el("th", {}, "Transcription"),
+    el("th", {}, "Décodage"), el("th", {}, "État")));
+  for (const p of CAT.profils) {
+    const r = p.reglages, conseille = p.id === CAT.profil_conseille;
+    t.append(el("tr", { class: [conseille ? "conseille" : "", p.dispo ? "" : "indispo"].join(" ").trim() },
+      el("td", {}, p.libelle), el("td", {}, p.materiel), el("td", {}, libelleOption("asr", r.mode, r.asr)),
+      el("td", {}, r.beam_size > 1 ? `faisceau de ${r.beam_size}` : "une hypothèse"),
+      el("td", {}, p.dispo ? (conseille ? "conseillé" : "disponible") : `indisponible : ${p.motif}`)));
+  }
+}
+
+function texteMachine() {
+  const m = CAT.materiel;
+  return `Machine détectée : ${m.coeurs || "?"} cœurs, ${m.ram_go ? Math.round(m.ram_go) : "?"} Go de mémoire, `
+    + `${m.vram_go ? `GPU de ${Math.round(m.vram_go)} Go` : "pas de GPU"}. Profil conseillé : ${CAT.profils.find((p) => p.id === CAT.profil_conseille).libelle}.`;
+}
+
+function appliquerProfil() {
+  const p = CAT.profils.find((x) => x.id === $("profil").value);
+  $("info-profil").textContent = texteMachine();
+  if (!p) return;
+  appliquantProfil = true;
+  document.querySelector(`input[name=mode][value=${p.reglages.mode}]`).checked = true;
+  remplirSelects();
+  for (const e of ETAPES) if (p.reglages[e]) $(e).value = p.reglages[e];
+  $("beam_size").value = String(p.reglages.beam_size);
+  remplirSelects();
+  appliquantProfil = false;
+  $("info-profil").append(el("br"), el("b", {}, `${p.libelle}`), ` (${p.materiel}) : ${p.note}`);
+}
+
 async function init() {
   CAT = await api("/api/catalogue");
   $("version").textContent = `version ${CAT.version} · ${{ linux: "Linux", win32: "Windows", darwin: "macOS" }[CAT.plateforme] || CAT.plateforme}`;
@@ -43,11 +95,22 @@ async function init() {
   }
   document.querySelectorAll("input[name=mode], input[name=decoupage]").forEach((r) => r.addEventListener("change", remplirSelects));
   ETAPES.forEach((e) => $(e).addEventListener("change", remplirSelects));
+  remplirProfils();
+  $("profil").addEventListener("change", () => { appliquerProfil(); });
+  const libre = () => { if (!appliquantProfil) $("profil").value = ""; };
+  document.querySelectorAll("input[name=mode]").forEach((r) => r.addEventListener("change", libre));
+  [...ETAPES, "beam_size"].forEach((e) => $(e).addEventListener("change", libre));
   restaurer();
   const dd = CAT.dossiers_defaut || {};                           // page vierge : dossiers proposés par le serveur (conteneur)
   if (!$("source").value && dd.source) $("source").value = dd.source;
   if (!$("cible").value && dd.cible) $("cible").value = dd.cible;
   remplirSelects();
+  let memoire = null;
+  try { memoire = localStorage.getItem(CLE_MEMOIRE); } catch (e) { /* stockage indisponible */ }
+  if (!memoire && CAT.profils.find((p) => p.id === CAT.profil_conseille && p.dispo)) {
+    $("profil").value = CAT.profil_conseille;                      // page vierge : le profil que la machine tient
+    appliquerProfil();
+  }
   if (CAT.derniere_cible) {
     $("lien-validation").hidden = false;
     $("lien-validation").href = lienValidation(CAT.derniere_cible);
@@ -64,7 +127,7 @@ function config() {
     lid: $("lid").value, vad: $("vad").value, diarisation: $("diarisation").value, asr: $("asr").value,
     identifiants: $("identifiants").value, langues: coches("langues"), categories: coches("categories"),
     lid_par_troncon: $("lid_par_troncon").checked, format: $("format").value, seuil_confiance: parseFloat($("seuil").value),
-    beam_size: parseInt($("beam_size").value, 10),
+    beam_size: parseInt($("beam_size").value, 10), profil: $("profil").value,
   };
 }
 
@@ -87,6 +150,7 @@ function restaurer() {
   if (c.format) $("format").value = c.format;
   if (typeof c.seuil_confiance === "number") $("seuil").value = c.seuil_confiance;
   if (c.beam_size) $("beam_size").value = String(c.beam_size);
+  if (c.profil) $("profil").value = c.profil;
 }
 
 $("go").addEventListener("click", async () => {
