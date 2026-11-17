@@ -24,6 +24,16 @@ cd tronconneur
 sudo sh install.sh
 ```
 
+Tant que ce dépôt est privé (c'est le cas de cette version alpha), GitHub demande un jeton d'accès à la place du mot
+de passe. Avec le compte GitHub invité sur le dépôt : Settings, Developer settings, Personal access tokens, Tokens
+(classic), Generate new token (classic), cocher le droit `repo`. Puis, en remplaçant `JETON` par ce jeton :
+
+```
+git clone https://JETON@github.com/cguyeux/tronconneur.git
+cd tronconneur
+sudo GITHUB_TOKEN=JETON sh install.sh
+```
+
 Le script télécharge l'image depuis la page des versions de ce dépôt, vérifie ses empreintes SHA-256, la charge dans
 Docker, crée le dossier de données `/srv/tronconneur` (avec `source/` et `cible/`), tire un jeton d'accès, démarre
 l'outil et affiche le **lien à donner aux opérateurs**, de la forme :
@@ -35,14 +45,27 @@ http://NOM-DU-SERVEUR:8765/lancement.html?t=JETON
 Le lien contient le jeton : sans lui, le serveur refuse toute requête. Ne pas le publier ; `sudo sh install.sh lien` le
 réaffiche. Le jeton est conservé dans `/srv/tronconneur/.jeton`.
 
-Autres commandes : `install.sh etat`, `install.sh arreter`, `install.sh demarrer`, `install.sh maj` (passer à la version
+Autres commandes : `install.sh etat`, `install.sh diagnostic`, `install.sh arreter`, `install.sh demarrer`, `install.sh maj` (passer à la version
 indiquée par la variable `VERSION`). Variables modifiables avant la commande : `DONNEES` (dossier de données, défaut
 `/srv/tronconneur`), `PORT` (défaut 8765), `ADRESSE` (adresse du serveur sur laquelle publier le port, voir Sécurité),
 `VERSION`, `IMAGE_FICHIER` (installer depuis un fichier d'image déjà téléchargé, pour un serveur sans Internet),
 `GITHUB_TOKEN` (si ce dépôt est privé).
 
 Espace disque : l'image occupe 3,3 Go, ou le double (6,6 Go) sur un Docker récent qui garde aussi les couches
-compressées (magasin d'images containerd) ; le téléchargement passe en plus par un dossier temporaire de 2,4 Go.
+compressées (magasin d'images containerd) ; le téléchargement passe en plus par un dossier temporaire de 2,4 Go, créé
+dans le dossier de données et retiré à la fin. Une installation interrompue (Ctrl-C, session fermée) retire ses
+morceaux ; il suffit de relancer la même commande.
+
+## En cas de problème, et pour un retour d'essai
+
+```
+sudo sh install.sh diagnostic
+```
+
+La commande ne modifie rien. Elle décrit le système, le processeur, la mémoire, la place libre, la version de Docker,
+l'image et le conteneur, et vérifie que la page de lancement répond. Sa sortie se copie telle quelle dans un message :
+elle ne contient ni le jeton, ni les journaux, ni aucun nom d'enregistrement. Y joindre le message d'erreur affiché, la
+durée d'une passe et le navigateur utilisé sur le poste de l'opérateur.
 
 ## Pour les opérateurs
 
