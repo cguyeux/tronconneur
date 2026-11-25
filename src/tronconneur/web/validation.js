@@ -65,7 +65,9 @@ function carte(t, i, lectureSeule) {
     el("span", {}, el("b", {}, t.nom), ` · ${d} s · source x=${t.x}, tronçon ${t.y}`, t.locuteur !== null ? ` · locuteur ${t.locuteur}` : "",
       t.mixte ? ` · langue de l'appel : ${t.langue_appel}` : ""),
     el("span", {}, `confiance de transcription ${Math.round(100 * t.confiance)} %`,
-      t.validation ? el("span", { class: "etiquette", style: "margin-left:8px" }, t.validation === "valide" ? "validé" : "invalidé") : ""));
+      t.validation ? el("span", { class: "etiquette", style: "margin-left:8px" }, t.validation === "valide" ? "validé" : "invalidé") : "",
+      t.controle ? el("span", { class: "etiquette", style: "margin-left:8px" },
+        t.controle === "sans_identifiant" ? "contrôlé : sans identifiant" : "contrôlé : avec identifiant") : ""));
   const a = el("audio", { controls: true, preload: "none", src: audioUrl(t) });
   a.addEventListener("play", () => { document.querySelectorAll("audio").forEach((x) => { if (x !== a) x.pause(); }); COURANT = i; marquerCourant(false); });
   const actions = el("div", { class: "actions" }, a);
@@ -74,6 +76,42 @@ function carte(t, i, lectureSeule) {
       el("button", { class: "ok", onclick: () => decider(i, "valide") }, "Valide"),
       el("button", { class: "ko", onclick: () => decider(i, "invalide") }, "Invalide"),
       t.validation ? el("button", { onclick: () => decider(i, "annuler") }, "Annuler") : "");
+  }
+  if (!lectureSeule && t.validation === "invalide") {
+    // Motif de l'invalidation (P1.22) : posé après la décision, qui reste instantanée ; sert aux comptes par type d'identifiant.
+    const choix = el("select", { class: "motif", title: "Pourquoi invalidé ?" },
+      el("option", { value: "" }, "motif de l'invalidation…"),
+      ...Object.entries(DONNEES.motifs_invalidation || {}).map(([k, v]) => el("option", { value: k }, v)));
+    choix.value = t.motif_invalidation || "";
+    choix.addEventListener("change", async () => {
+      try {
+        await api("/api/motif", { cible: DONNEES.cible, nom: t.nom, motif: choix.value });
+        t.motif_invalidation = choix.value;
+        $("erreur").hidden = true;
+      } catch (e) { $("erreur").textContent = e.message; $("erreur").hidden = false; }
+    });
+    actions.append(choix);
+  }
+  if (lectureSeule && t.a_controler) {
+    // Écoute de contrôle d'un tronçon ÉCARTÉ (P1.24) : journalisée, aucun fichier ne bouge, le tronçon reste écarté.
+    actions.append(
+      el("button", { class: "ok", onclick: () => controler(i, "sans_identifiant") }, "Sans identifiant"),
+      el("button", { class: "ko", onclick: () => controler(i, "avec_identifiant") }, "Avec identifiant"),
+      t.controle ? el("button", { onclick: () => controler(i, "annuler") }, "Annuler") : "");
+    if (t.controle === "avec_identifiant") {
+      const choix = el("select", { class: "motif", title: "Quel identifiant ?" },
+        el("option", { value: "" }, "motif…"),
+        ...Object.entries(DONNEES.motifs_invalidation || {}).map(([k, v]) => el("option", { value: k }, v)));
+      choix.value = t.motif_controle || "";
+      choix.addEventListener("change", async () => {
+        try {
+          await api("/api/controle", { cible: DONNEES.cible, nom: t.nom, decision: "avec_identifiant", motif: choix.value });
+          t.motif_controle = choix.value;
+          $("erreur").hidden = true;
+        } catch (e) { $("erreur").textContent = e.message; $("erreur").hidden = false; }
+      });
+      actions.append(choix);
+    }
   }
   const enfants = [tete, el("div", { class: "texte" }, t.texte || "(transcription vide)"), actions];
   if (lectureSeule) {
@@ -110,13 +148,26 @@ async function decider(i, decision) {
   }
 }
 
+async function controler(i, decision) {
+  const t = VISIBLES[i];
+  if (!t || !t.a_controler) return;
+  $("erreur").hidden = true;
+  try {
+    const r = await api("/api/controle", { cible: DONNEES.cible, nom: t.nom, decision });
+    t.controle = r.controle || null;
+    t.motif_controle = r.motif || "";
+    $(`c-${i}`).replaceWith(carte(t, i, true));
+    if (decision !== "annuler") suivant(true); else { COURANT = i; marquerCourant(); }
+  } catch (e) { $("erreur").textContent = e.message; $("erreur").hidden = false; }
+}
+
 function audioCourant() { const c = $(`c-${COURANT}`); return c ? c.querySelector("audio") : null; }
 
 function suivant(apresDecision = false) {
   document.querySelectorAll("audio").forEach((x) => x.pause());
   let j = COURANT + 1;
   if (apresDecision && $("seulement-attente").checked === false) {
-    while (j < VISIBLES.length && VISIBLES[j].validation) j++;      // sauter ceux déjà décidés
+    while (j < VISIBLES.length && (VISIBLES[j].validation || VISIBLES[j].controle)) j++;      // sauter ceux déjà décidés
   }
   if (j < VISIBLES.length) {
     COURANT = j;
@@ -126,12 +177,14 @@ function suivant(apresDecision = false) {
 }
 
 document.addEventListener("keydown", (e) => {
-  if (e.target.tagName === "INPUT" || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT" || e.ctrlKey || e.metaKey || e.altKey) return;
   const k = e.key.toLowerCase();
   if (k === " ") { e.preventDefault(); const a = audioCourant(); if (a) (a.paused ? a.play() : a.pause()); }
   else if (k === "v" && ONGLET !== ECARTES) decider(COURANT, "valide");
   else if (k === "i" && ONGLET !== ECARTES) decider(COURANT, "invalide");
   else if (k === "u" && ONGLET !== ECARTES) decider(COURANT, "annuler");
+  else if (ONGLET === ECARTES && (k === "v" || k === "i" || k === "u"))
+    controler(COURANT, k === "v" ? "sans_identifiant" : k === "i" ? "avec_identifiant" : "annuler");
   else if (k === "arrowdown" || k === "j") { e.preventDefault(); suivant(); }
   else if (k === "arrowup" || k === "k") { e.preventDefault(); if (COURANT > 0) { COURANT--; marquerCourant(); } }
 });

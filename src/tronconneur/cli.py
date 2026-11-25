@@ -77,6 +77,14 @@ def _run(a) -> int:
     return _executer(cfg, a.threads)
 
 
+def categories_masquees(categories) -> list[str]:
+    """Catégories du DEFAUT de l'outil courant absentes de `categories` (celles figées au manifeste d'une cible) : une cible
+    traitée avant l'ajout d'une catégorie au DEFAUT (« maladie », décision 4) les ignorerait en silence à chaque redécision
+    (cas SDIS 01 du 2026-11-25 : 150 retenus au lieu de 142, P1.29)."""
+    from .identifiants import DEFAUT
+    return [c for c in DEFAUT if c not in categories]
+
+
 def _redecider(a) -> int:
     """Recalcule le tri d'une cible déjà transcrite avec le détecteur courant et, au choix, d'autres réglages de tri ;
     déplace les tronçons dont le statut change, révoque les validations devenues indéfendables. Aucune retranscription."""
@@ -90,6 +98,13 @@ def _redecider(a) -> int:
         cfg.identifiants = a.identifiants
     if a.categories:
         cfg.categories = a.categories.split(",")
+    elif a.defaut:
+        cfg.categories = cfg.categories + categories_masquees(cfg.categories)
+    manquantes = categories_masquees(cfg.categories)
+    if manquantes:
+        print(f"avertissement : les catégories par défaut de cette version de l'outil absentes de la cible ne seront PAS "
+              f"détectées : {', '.join(manquantes)} ; `--defaut` les ajoute à celles du manifeste, `--categories` fixe la liste",
+              file=sys.stderr)
     if a.seuil_confiance is not None:
         cfg.seuil_confiance = a.seuil_confiance
     return _executer(cfg, a.threads, redecision=True)
@@ -151,6 +166,8 @@ def main(argv=None) -> int:
     d.add_argument("cible")
     d.add_argument("--identifiants", default=None, help="autre option de détection (voir `tronconneur modeles`)")
     d.add_argument("--categories", default="", help="autres catégories, séparées par des virgules")
+    d.add_argument("--defaut", action="store_true",
+                   help="ajouter aux catégories du manifeste celles du défaut de l'outil qui y manquent (sans effet avec --categories)")
     d.add_argument("--seuil-confiance", type=float, default=None)
     d.add_argument("--threads", type=int, default=0)
     a = ap.parse_args(argv)

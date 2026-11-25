@@ -164,6 +164,16 @@ def ecrire_readme_final(cible: Path, man: dict) -> None:
     (d / "README.md").write_text("\n".join(L).rstrip("\n") + "\n", encoding="utf-8")
 
 
+# Motifs d'une invalidation : le « pourquoi » que l'écoute ne gardait pas (P1.22). Vocabulaire fixe, pour des comptes par
+# type d'identifiant sans relire un seul texte ; « transcription » et « sans_parole » distinguent une fuite d'une erreur.
+MOTIFS_INVALIDATION = {
+    "nom": "nom ou prénom", "adresse": "adresse, lieu nommé", "telephone": "numéro de téléphone ou autre numéro",
+    "age": "âge", "date": "date, date de naissance", "sante": "donnée de santé nominative",
+    "autre_identifiant": "autre identifiant", "transcription": "transcription fausse, audio sans fuite",
+    "sans_parole": "pas de parole", "autre": "autre raison",
+}
+
+
 def appliquer_decision(cible: Path, nom: str, decision: str, auteur: str = "") -> dict:
     """`valide` : le tronçon et son transcrit basculent dans final/<langue>/ ; `invalide` : dans <langue>/rejete/ ;
     `annuler` : retour dans <langue>/anonymise/. Déplacements seulement, idempotent. Seuls les tronçons jugés
@@ -183,9 +193,69 @@ def appliquer_decision(cible: Path, nom: str, decision: str, auteur: str = "") -
             return t
         src = localiser_troncon(cible, t) or dossier_troncon(cible, t)
         t["validation"] = nouveau
+        if nouveau != "invalide":
+            t.pop("motif_invalidation", None)
         deplacer_troncon(src, dossier_troncon(cible, t), t)
         t["valide_le"] = maintenant() if nouveau else None
         ecrire_json(cible / "manifeste.json", man)
         journaliser_validation(cible, nom, decision, auteur)
         ecrire_readme(cible, man)
+        return t
+
+
+def appliquer_controle(cible: Path, nom: str, decision: str, motif: str = "", auteur: str = "") -> dict:
+    """Écoute de CONTRÔLE d'un tronçon ÉCARTÉ par l'outil (P1.24) : `sans_identifiant` (écarté à tort) ou `avec_identifiant`
+    (écarté à raison), `annuler` l'efface. Contrairement à `appliquer_decision`, aucun fichier ne bouge et le statut reste
+    « non anonymisé » : un tronçon écarté ne peut jamais entrer dans le corpus par cette voie. La décision va dans la clé
+    `controle` du manifeste et dans `controle.jsonl`. `motif` (vocabulaire de MOTIFS_INVALIDATION) ne vaut que pour
+    `avec_identifiant`."""
+    if decision not in ("sans_identifiant", "avec_identifiant", "annuler"):
+        raise ValueError(f"décision de contrôle inconnue : {decision}")
+    if motif and (decision != "avec_identifiant" or motif not in MOTIFS_INVALIDATION):
+        raise ValueError("motif de contrôle inconnu, ou sans objet hors « avec_identifiant »")
+    cible = Path(cible)
+    with _VERROU:
+        man = lire_manifeste(cible)
+        t = next((t for t in man["troncons"] if t["nom"] == nom), None)
+        if t is None:
+            raise KeyError(f"tronçon inconnu : {nom}")
+        if t["statut"] == "anonymise":
+            raise ValueError("un tronçon retenu se valide ; le contrôle ne vaut que pour un tronçon écarté")
+        if decision == "annuler":
+            t.pop("controle", None)
+            t.pop("motif_controle", None)
+        else:
+            t["controle"] = decision
+            if motif:
+                t["motif_controle"] = motif
+            else:
+                t.pop("motif_controle", None)
+        ecrire_json(cible / "manifeste.json", man)
+        with open(cible / "controle.jsonl", "a", encoding="utf-8") as f:
+            f.write(json.dumps({"date": maintenant(), "troncon": nom, "decision": decision, "auteur": auteur,
+                                **({"motif": motif} if motif else {})}, ensure_ascii=False) + "\n")
+        return t
+
+
+def poser_motif(cible: Path, nom: str, motif: str, auteur: str = "") -> dict:
+    """Motif d'un tronçon invalidé (clé `motif_invalidation` du manifeste, ligne `motif` dans `validation.jsonl`).
+    `""` l'efface. Un tronçon non invalidé n'en reçoit pas."""
+    if motif and motif not in MOTIFS_INVALIDATION:
+        raise ValueError(f"motif inconnu : {motif}")
+    cible = Path(cible)
+    with _VERROU:
+        man = lire_manifeste(cible)
+        t = next((t for t in man["troncons"] if t["nom"] == nom), None)
+        if t is None:
+            raise KeyError(f"tronçon inconnu : {nom}")
+        if t.get("validation") != "invalide":
+            raise ValueError("seul un tronçon invalidé reçoit un motif")
+        if (t.get("motif_invalidation") or "") == motif:
+            return t
+        if motif:
+            t["motif_invalidation"] = motif
+        else:
+            t.pop("motif_invalidation", None)
+        ecrire_json(cible / "manifeste.json", man)
+        journaliser_validation(cible, nom, "invalide", auteur, motif=motif)
         return t

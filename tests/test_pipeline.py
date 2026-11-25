@@ -178,3 +178,21 @@ def test_config_refuse_les_valeurs_invalides(tmp_path, source, sans_modeles, cha
     setattr(cfg, champ, valeur)
     with pytest.raises(ValueError):
         cfg.verifier()
+
+
+def test_redecider_signale_ou_fusionne_les_categories_masquees(tmp_path, source, sans_modeles, monkeypatch, capsys):
+    """AA : un manifeste sans « maladie » (décision 4 non propagée) ne la fait pas disparaître en silence de `redecider`."""
+    from tronconneur import cli
+    from tronconneur.identifiants import DEFAUT
+    assert cli.categories_masquees(DEFAUT) == [] and cli.categories_masquees(["personne"])[0] == "adresse"
+    cible = tmp_path / "cible"
+    ancien = [c for c in DEFAUT if c != "maladie"]
+    _executer(monkeypatch, _cfg(source, cible, beam_size=1, categories=ancien), FauxWhisper(TEXTES))
+    vu = []
+    monkeypatch.setattr(cli, "_executer", lambda cfg, threads, redecision=False: vu.append(list(cfg.categories)) or 0)
+    assert cli.main(["redecider", str(cible)]) == 0
+    assert "maladie" in capsys.readouterr().err and "maladie" not in vu[-1]
+    assert cli.main(["redecider", str(cible), "--defaut"]) == 0
+    assert "maladie" not in capsys.readouterr().err and vu[-1] == ancien + ["maladie"]
+    assert cli.main(["redecider", str(cible), "--categories", "personne,maladie"]) == 0
+    assert vu[-1] == ["personne", "maladie"]

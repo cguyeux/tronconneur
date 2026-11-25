@@ -92,6 +92,29 @@ durée d'une passe et le navigateur utilisé sur le poste de l'opérateur.
 La détection des identifiants est une aide au tri, pas une garantie : la validation à l'écoute est ce qui rend un tronçon
 publiable. Un tronçon invalidé n'est jamais perdu : il est déplacé, pas supprimé.
 
+## Ce qui peut sortir du service et ce qui doit rester
+
+Seuls `final/` et les enregistrements de `consolide/` sont destinés à sortir, sous convention. Tableau relu contre le code
+(`sortie.py`, `consolidation.py`) ; la première version vient du texte de l'article IAppels « Environnement SDIS ».
+
+| Dossier ou fichier de la cible | Contenu | Statut |
+|---|---|---|
+| `final/<langue>/` | tronçons validés à l'écoute, transcriptions, `README.md` sans chemin source | peut être partagé sous convention |
+| `consolide/<langue>/`, `consolide/README.md` | enregistrements refusionnés `segment_<x>_<n>`, leur `.txt`, README sans chemin source | peut être partagé sous convention |
+| `consolide/manifeste.json` | noms des tronçons, textes, et surtout `frontieres_suspectes` qui cite le texte des entités détectées | jamais |
+| `source/` (hors cible) | enregistrements d'origine | jamais |
+| `manifeste.json`, `README.md` de la cible | correspondance de chaque tronçon avec son appel source, décisions et motifs | jamais : permet la ré-identification |
+| `<langue>/non_anonymise/` | tronçons écartés par l'outil | jamais |
+| `<langue>/rejete/` | tronçons invalidés à l'écoute | jamais |
+| `<langue>/anonymise/` | candidats pas encore écoutés | jamais |
+| `.travail/` | cache : toutes les transcriptions, tous les bornages, tous les scores, anciens `consolide.<date>` | jamais |
+| `validation.jsonl`, `controle.jsonl`, `echantillon_ecoute.json` | journaux des décisions humaines (date, tronçon, décision, auteur, motif) et échantillon de contrôle | à garder chez le producteur ; ne partager que des comptes |
+
+Deux réserves. Un tronçon validé reste un enregistrement de voix, et sa transcription peut contenir un identifiant que
+l'écouteur n'a pas remarqué : le corpus est désensibilisé, pas anonyme, et la convention doit le dire. Les noms
+`tronçon_<x>_<y>` et `segment_<x>_<n>` gardent le numéro `x` de l'appel : ils ne révèlent pas le fichier source, mais
+permettent de savoir quels tronçons viennent du même appel.
+
 ## Mise à jour, arrêt, désinstallation
 
 ```
@@ -112,3 +135,11 @@ ouvert sur toutes les interfaces. Toute requête de données exige le jeton. Le 
 ## Pour les développeurs
 
 Architecture, commandes de développement, construction de l'image : `DEVELOPPEMENT.md` et `packaging/conteneur/`.
+
+## Écoute de contrôle d'un échantillon d'écartés
+
+Pour mesurer ce que l'outil écarte à tort (ou à raison), déposer à la racine d'une cible un fichier `echantillon_ecoute.json`
+(liste de noms de tronçons) puis lancer `tronconneur valider <cible>`. La page restreinte à cet échantillon propose, sur
+chaque tronçon écarté, « Sans identifiant » (touche V), « Avec identifiant » (touche I, motif au choix) et « Annuler »
+(touche U). Ces décisions sont écrites dans `controle.jsonl` et dans la clé `controle` du manifeste ; aucun fichier ne
+bouge et le tronçon reste écarté : un tronçon écarté n'entre jamais dans le corpus par cette voie.

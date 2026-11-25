@@ -26,7 +26,7 @@ from . import __version__, catalogue, langues
 from .audio import EXTENSIONS
 from .identifiants import CATEGORIES, DEFAUT as CATEGORIES_DEFAUT
 from .pipeline import Config, Etat, Pipeline
-from .sortie import appliquer_decision, lire_manifeste, relatif_troncon
+from .sortie import MOTIFS_INVALIDATION, appliquer_controle, appliquer_decision, lire_manifeste, poser_motif, relatif_troncon
 
 WEB = Path(__file__).resolve().parent / "web"
 
@@ -152,12 +152,14 @@ class Application:
             if ech is not None and t["nom"] not in ech:
                 continue
             out.append({k: t.get(k) for k in ("nom", "x", "y", "langue", "langue_appel", "mixte", "debut", "fin",
-                                               "texte", "confiance", "statut", "motifs", "validation", "locuteur")}
+                                               "texte", "confiance", "statut", "motifs", "validation", "locuteur",
+                                               "motif_invalidation", "controle", "motif_controle")}
                        | {"fichier": relatif_troncon(t),
+                          "a_controler": ech is not None and t["statut"] != "anonymise",
                           "entites": [{"categorie": e["categorie"], "texte": e["texte"], "source": e["source"]}
                                       for e in t.get("entites", [])]})
         return {"cible": str(Path(cible).resolve()), "troncons": out, "config": man.get("config", {}),
-                "langues": langues.LANGUES}
+                "langues": langues.LANGUES, "motifs_invalidation": MOTIFS_INVALIDATION}
 
 
 def fabriquer_handler(app: Application, port_ref: dict):
@@ -286,6 +288,12 @@ def fabriquer_handler(app: Application, port_ref: dict):
                 if u.path == "/api/decision":
                     t = appliquer_decision(Path(d["cible"]), d["nom"], d["decision"], d.get("auteur", ""))
                     return self._json({"ok": True, "validation": t.get("validation"), "fichier": relatif_troncon(t)})
+                if u.path == "/api/controle":
+                    t = appliquer_controle(Path(d["cible"]), d["nom"], d["decision"], d.get("motif", ""), d.get("auteur", ""))
+                    return self._json({"ok": True, "controle": t.get("controle"), "motif": t.get("motif_controle", "")})
+                if u.path == "/api/motif":
+                    t = poser_motif(Path(d["cible"]), d["nom"], d.get("motif", ""), d.get("auteur", ""))
+                    return self._json({"ok": True, "motif": t.get("motif_invalidation", "")})
                 if u.path == "/api/consolider":
                     from .consolidation import consolider
                     b = consolider(Path(d["cible"]), ecart_max_s=float(d.get("ecart_max_s", 2.0)),

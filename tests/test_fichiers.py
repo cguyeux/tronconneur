@@ -13,7 +13,7 @@ import pytest
 from tronconneur import audio
 from tronconneur.inventaire import inventorier
 from tronconneur.serveur import Application, fabriquer_handler, lister_dossier
-from tronconneur.sortie import appliquer_decision, ecrire_json, ecrire_readme, lire_manifeste, nom_troncon
+from tronconneur.sortie import appliquer_controle, appliquer_decision, ecrire_json, ecrire_readme, lire_manifeste, nom_troncon, poser_motif
 
 
 def _sinus(sr=8000, s=1.0, f=440.0):
@@ -63,6 +63,54 @@ def _cible(tmp_path) -> Path:
     ecrire_json(c / "manifeste.json", man)
     ecrire_readme(c, man)
     return c
+
+
+def test_motif_d_invalidation(tmp_path):
+    """P1.22 : un tronçon invalidé reçoit un motif du vocabulaire fixe ; il s'efface, et disparaît avec l'invalidation."""
+    c = _cible(tmp_path)
+    n = nom_troncon(1, 1)
+    with pytest.raises(ValueError):
+        poser_motif(c, n, "nom")                                       # pas encore invalidé
+    appliquer_decision(c, n, "invalide")
+    with pytest.raises(ValueError):
+        poser_motif(c, n, "inconnu")
+    assert poser_motif(c, n, "adresse")["motif_invalidation"] == "adresse"
+    assert lire_manifeste(c)["troncons"][0]["motif_invalidation"] == "adresse"
+    derniere = json.loads((c / "validation.jsonl").read_text(encoding="utf-8").splitlines()[-1])
+    assert derniere["decision"] == "invalide" and derniere["motif"] == "adresse"
+    poser_motif(c, n, "adresse")                                       # idempotent : pas de nouvelle ligne
+    assert len((c / "validation.jsonl").read_text(encoding="utf-8").splitlines()) == 2
+    poser_motif(c, n, "")
+    assert "motif_invalidation" not in lire_manifeste(c)["troncons"][0]
+    poser_motif(c, n, "age")
+    appliquer_decision(c, n, "annuler")                                # annuler efface le motif
+    assert "motif_invalidation" not in lire_manifeste(c)["troncons"][0]
+
+
+def test_route_http_motif(tmp_path):
+    """P1.22 : POST /api/motif exige le jeton, refuse un tronçon non invalidé, pose le motif et le rend à la page."""
+    c = _cible(tmp_path)
+    n = nom_troncon(1, 1)
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), fabriquer_handler(Application("jeton-test"), {}))
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{srv.server_address[1]}"
+
+    def post(corps, jeton=True):
+        h = {"Content-Type": "application/json"} | ({"X-Jeton": "jeton-test"} if jeton else {})
+        return urllib.request.urlopen(urllib.request.Request(base + "/api/motif", json.dumps(corps).encode(), h))
+    try:
+        with pytest.raises(urllib.error.HTTPError) as e:
+            post({"cible": str(c), "nom": n, "motif": "nom"}, jeton=False)
+        assert e.value.code == 403
+        with pytest.raises(urllib.error.HTTPError) as e:
+            post({"cible": str(c), "nom": n, "motif": "nom"})                      # pas invalidé : refusé
+        assert e.value.code >= 400
+        appliquer_decision(c, n, "invalide")
+        with post({"cible": str(c), "nom": n, "motif": "telephone"}) as r:
+            assert json.loads(r.read()) == {"ok": True, "motif": "telephone"}
+    finally:
+        srv.shutdown()
+    assert lire_manifeste(c)["troncons"][0]["motif_invalidation"] == "telephone"
 
 
 def test_validation_bascule_sans_copie(tmp_path):
@@ -187,3 +235,54 @@ def test_racines_et_dossiers_defaut_par_environnement(tmp_path, monkeypatch):
     assert Application("j").catalogue()["dossiers_defaut"] == {"source": "/donnees/source", "cible": "/donnees/cible/passe-1"}
     monkeypatch.delenv("TRONCONNEUR_RACINES")
     assert racines()[0]["nom"] == "Dossier personnel"
+
+
+def test_controle_d_un_troncon_ecarte(tmp_path):
+    """P1.24 : un tronçon écarté reçoit une décision de contrôle journalisée ; aucun fichier ne bouge, il reste écarté, et
+    un tronçon retenu ne passe pas par cette voie."""
+    c = _cible(tmp_path)
+    retenu, ecarte = nom_troncon(1, 1), nom_troncon(1, 2)
+    avant = sorted(p.relative_to(c).as_posix() for p in c.rglob("*") if p.is_file())
+    with pytest.raises(ValueError):
+        appliquer_controle(c, retenu, "avec_identifiant")                        # retenu : se valide, ne se contrôle pas
+    with pytest.raises(ValueError):
+        appliquer_controle(c, ecarte, "sans_identifiant", motif="nom")           # motif sans objet hors « avec_identifiant »
+    with pytest.raises(ValueError):
+        appliquer_controle(c, ecarte, "avec_identifiant", motif="inconnu")
+    t = appliquer_controle(c, ecarte, "avec_identifiant", motif="adresse")
+    assert t["controle"] == "avec_identifiant" and t["motif_controle"] == "adresse" and t["statut"] == "non_anonymise"
+    appliquer_controle(c, ecarte, "sans_identifiant")                            # le motif s'efface avec la décision
+    assert "motif_controle" not in lire_manifeste(c)["troncons"][1]
+    appliquer_controle(c, ecarte, "annuler")
+    assert "controle" not in lire_manifeste(c)["troncons"][1]
+    apres = sorted(p.relative_to(c).as_posix() for p in c.rglob("*") if p.is_file())
+    assert [f for f in apres if f != "controle.jsonl"] == avant                  # seul le journal est nouveau
+    lignes = [json.loads(l) for l in (c / "controle.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert [l["decision"] for l in lignes] == ["avec_identifiant", "sans_identifiant", "annuler"]
+    assert lignes[0]["motif"] == "adresse" and not (c / "final").exists()        # rien n'est entré dans le corpus
+
+
+def test_route_http_controle_et_flag_a_controler(tmp_path):
+    """P1.24 : /api/controle exige le jeton ; /api/troncons marque `a_controler` les écartés d'un échantillon d'écoute."""
+    c = _cible(tmp_path)
+    ecarte = nom_troncon(1, 2)
+    app = Application("jeton-test")
+    (c / "echantillon_ecoute.json").write_text(json.dumps([ecarte]), encoding="utf-8")
+    par_nom = {t["nom"]: t for t in app.troncons(str(c))["troncons"]}
+    assert list(par_nom) == [ecarte] and par_nom[ecarte]["a_controler"] is True
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), fabriquer_handler(app, {}))
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{srv.server_address[1]}"
+
+    def post(corps, jeton=True):
+        h = {"Content-Type": "application/json"} | ({"X-Jeton": "jeton-test"} if jeton else {})
+        return urllib.request.urlopen(urllib.request.Request(base + "/api/controle", json.dumps(corps).encode(), h))
+    try:
+        with pytest.raises(urllib.error.HTTPError) as e:
+            post({"cible": str(c), "nom": ecarte, "decision": "sans_identifiant"}, jeton=False)
+        assert e.value.code == 403
+        with post({"cible": str(c), "nom": ecarte, "decision": "sans_identifiant"}) as r:
+            assert json.loads(r.read())["controle"] == "sans_identifiant"
+    finally:
+        srv.shutdown()
+    assert app.troncons(str(c))["troncons"][0]["controle"] == "sans_identifiant"
