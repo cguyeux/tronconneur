@@ -22,7 +22,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import __version__, catalogue, langues
+from . import __version__, catalogue, depot, langues
 from .audio import EXTENSIONS
 from .identifiants import CATEGORIES, CATEGORIES_OBLIGATOIRES, DEFAUT as CATEGORIES_DEFAUT
 from .pipeline import Config, Etat, Pipeline
@@ -118,6 +118,8 @@ class Application:
                 # dossiers proposés d'office quand la page est vierge (conteneur : le volume de données)
                 "dossiers_defaut": {"source": os.environ.get("TRONCONNEUR_SOURCE_DEFAUT", ""),
                                     "cible": os.environ.get("TRONCONNEUR_CIBLE_DEFAUT", "")},
+                "depot": str(depot.dossier_depot() or ""), "extensions": sorted(EXTENSIONS),
+                "reglages": depot.lire_reglages(),
                 "en_cours": self.fil is not None and self.fil.is_alive(), "derniere_cible": self.derniere_cible}
 
     def lancer(self, d: dict) -> dict:
@@ -167,6 +169,18 @@ class Application:
                 "langues": langues.LANGUES, "motifs_invalidation": MOTIFS_INVALIDATION}
 
 
+class _Compteur:
+    """Compte les octets lus du corps d'une requête."""
+
+    def __init__(self, flux):
+        self.flux, self.lus = flux, 0
+
+    def read(self, n: int) -> bytes:
+        b = self.flux.read(n)
+        self.lus += len(b)
+        return b
+
+
 def fabriquer_handler(app: Application, port_ref: dict):
     class Handler(BaseHTTPRequestHandler):
         server_version = "tronconneur"
@@ -203,6 +217,21 @@ def fabriquer_handler(app: Application, port_ref: dict):
         def _corps(self) -> dict:
             n = int(self.headers.get("Content-Length") or 0)
             return json.loads(self.rfile.read(n) or b"{}") if n else {}
+
+        def _deposer(self, q):
+            taille = int(self.headers.get("Content-Length") or 0)
+            flux = _Compteur(self.rfile)
+            try:
+                return self._json(depot.deposer((q.get("lot") or [""])[0], (q.get("nom") or [""])[0], flux, taille))
+            except (ValueError, OSError):
+                # lire le reste du corps avant de répondre, sinon le navigateur voit une connexion coupée et non le motif
+                reste = min(taille, depot.TAILLE_MAX) - flux.lus
+                while reste > 0:
+                    bloc = self.rfile.read(min(reste, 1 << 20))
+                    if not bloc:
+                        break
+                    reste -= len(bloc)
+                raise
 
         # ---------- statique ----------
         def _statique(self, chemin: str):
@@ -283,7 +312,11 @@ def fabriquer_handler(app: Application, port_ref: dict):
             if not self._hote_ok() or not self._jeton_ok(q):
                 return self._erreur(403, "accès refusé")
             try:
+                if u.path == "/api/deposer":                # corps brut (le fichier), lu au fil de l'eau
+                    return self._deposer(q)
                 d = self._corps()
+                if u.path == "/api/reglages":
+                    return self._json({"ok": True, "reglages": depot.enregistrer_reglages(d)})
                 if u.path == "/api/lancer":
                     return self._json(app.lancer(d))
                 if u.path == "/api/arreter":

@@ -101,9 +101,11 @@ charger() {
 }
 
 preparer_dossiers() {
-  mkdir -p "$DONNEES/source" "$DONNEES/cible"
+  mkdir -p "$DONNEES/source/depot" "$DONNEES/cible"
   chown -R "$UID_CONTENEUR" "$DONNEES/cible" 2>/dev/null || chmod -R a+rwX "$DONNEES/cible"
   chmod a+rX "$DONNEES" "$DONNEES/source"
+  # seul sous-dossier de source/ où l'interface peut écrire ; le reste de la source reste à l'administrateur
+  chown "$UID_CONTENEUR" "$DONNEES/source/depot" 2>/dev/null || chmod a+rwx "$DONNEES/source/depot"
   if [ ! -s "$DONNEES/.jeton" ]; then
     (umask 077; head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n' > "$DONNEES/.jeton")
   fi
@@ -132,7 +134,8 @@ lien() {
     [ -n "$ip" ] && dire "  http://$ip:$PORT/lancement.html?t=$jeton"
   fi
   dire ""
-  dire "Déposer les enregistrements à traiter dans $DONNEES/source ; les résultats arrivent dans $DONNEES/cible."
+  dire "Les enregistrements se déposent depuis la page (rangés dans $DONNEES/source/depot) ou se copient dans $DONNEES/source."
+  dire "Les résultats arrivent dans $DONNEES/cible."
 }
 
 etat() {

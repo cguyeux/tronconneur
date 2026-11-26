@@ -69,11 +69,15 @@ durée d'une passe et le navigateur utilisé sur le poste de l'opérateur.
 
 ## Pour les opérateurs
 
-1. Déposer les enregistrements à traiter (wav, mp3, m4a, ogg, flac…) dans `/srv/tronconneur/source` du serveur, par
-   exemple dans un sous-dossier par lot.
+1. Déposer les enregistrements à traiter (wav, mp3, m4a, ogg, flac…) depuis la page de lancement : choisir les
+   fichiers ou les faire glisser dans le cadre « Déposer des enregistrements » ; ils vont dans un sous-dossier par lot
+   (`/srv/tronconneur/source/depot/<lot>` sur le serveur), et la source et la cible se remplissent d'elles-mêmes. La copie
+   directe dans `/srv/tronconneur/source` reste possible.
 2. Ouvrir le lien dans un navigateur (Windows, Firefox, Chrome ou Edge). La page de lancement propose déjà le dossier
    source (`/donnees/source`, qui est `/srv/tronconneur/source` vu du conteneur) et une cible (`/donnees/cible/passe-1`) ;
-   changer le nom de la cible à chaque lot. Les réglages par défaut conviennent ; sur un serveur sans carte graphique,
+   changer le nom de la cible à chaque lot. Les réglages (profil, modèles, langues, catégories écartées) sont sur la
+   page « Réglages (administrateur) » ; une fois enregistrés, ils valent pour tous les postes. Cette page n'a pas de mot
+   de passe distinct : toute personne qui détient le lien peut l'ouvrir. Les réglages par défaut conviennent ; sur un serveur sans carte graphique,
    compter environ 2,5 fois la durée de l'audio avec le modèle de transcription le plus précis.
 3. Cliquer sur Go ; la progression s'affiche. On peut fermer la page et revenir, le traitement continue.
 4. Quand la passe est finie, ouvrir la page de validation : chaque tronçon jugé anonyme s'écoute (Espace), se valide (V)

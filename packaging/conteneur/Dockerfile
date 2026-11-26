@@ -18,6 +18,7 @@ ENV HOME=/home/tronc \
     TRONCONNEUR_HOTES=* \
     TRONCONNEUR_RACINES=/donnees \
     TRONCONNEUR_SOURCE_DEFAUT=/donnees/source \
+    TRONCONNEUR_DEPOT=/donnees/source/depot \
     TRONCONNEUR_CIBLE_DEFAUT=/donnees/cible/passe-1 \
     HF_HUB_OFFLINE=1
 USER tronc

@@ -10,6 +10,7 @@ USER root
 COPY --chown=root:root tronconneur/ /opt/tronconneur/app/tronconneur/
 ENV TRONCONNEUR_RACINES=/donnees \
     TRONCONNEUR_SOURCE_DEFAUT=/donnees/source \
+    TRONCONNEUR_DEPOT=/donnees/source/depot \
     TRONCONNEUR_CIBLE_DEFAUT=/donnees/cible/passe-1
 USER tronc
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \

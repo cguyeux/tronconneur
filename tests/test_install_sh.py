@@ -168,6 +168,7 @@ def test_installation_complete(banc, jeton_github):
     lancement = [l for l in banc.docker() if l.startswith("run ")]
     assert len(lancement) == 1 and "-p 8765:8765" in lancement[0] and f"{banc.donnees}:/donnees" in lancement[0]
     assert (banc.donnees / "source").is_dir() and (banc.donnees / "cible").is_dir()
+    assert (banc.donnees / "source" / "depot").is_dir()
 
 
 def test_adresse_restreint_la_publication_du_port(banc):

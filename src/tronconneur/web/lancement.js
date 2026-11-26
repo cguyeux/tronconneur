@@ -100,18 +100,19 @@ async function init() {
   document.querySelectorAll("input[name=mode], input[name=decoupage]").forEach((r) => r.addEventListener("change", remplirSelects));
   ETAPES.forEach((e) => $(e).addEventListener("change", remplirSelects));
   remplirProfils();
+  remplirSelects();                                              // listes remplies avant d'y restaurer un choix
   $("profil").addEventListener("change", () => { appliquerProfil(); });
   const libre = () => { if (!appliquantProfil) $("profil").value = ""; };
   document.querySelectorAll("input[name=mode]").forEach((r) => r.addEventListener("change", libre));
   [...ETAPES, "beam_size"].forEach((e) => $(e).addEventListener("change", libre));
-  restaurer();
+  let memoire = null;
+  try { memoire = JSON.parse(localStorage.getItem(CLE_MEMOIRE) || "null"); } catch (e) { /* stockage indisponible */ }
+  restaurer(memoire);
+  restaurer(CAT.reglages);                       // les réglages de l'administrateur priment sur ceux du navigateur
   const dd = CAT.dossiers_defaut || {};                           // page vierge : dossiers proposés par le serveur (conteneur)
   if (!$("source").value && dd.source) $("source").value = dd.source;
   if (!$("cible").value && dd.cible) $("cible").value = dd.cible;
-  remplirSelects();
-  let memoire = null;
-  try { memoire = localStorage.getItem(CLE_MEMOIRE); } catch (e) { /* stockage indisponible */ }
-  if (!memoire && CAT.profils.find((p) => p.id === CAT.profil_conseille && p.dispo)) {
+  if (!memoire && !CAT.reglages && CAT.profils.find((p) => p.id === CAT.profil_conseille && p.dispo)) {
     $("profil").value = CAT.profil_conseille;                      // page vierge : le profil que la machine tient
     appliquerProfil();
   }
@@ -119,7 +120,96 @@ async function init() {
     $("lien-validation").hidden = false;
     $("lien-validation").href = lienValidation(CAT.derniere_cible);
   }
+  preparerDepot();
+  afficherVue();
+  window.addEventListener("hashchange", afficherVue);
   if (CAT.en_cours) { afficherProgression(); suivre(); }
+}
+
+// ---------- deux vues sur la même page : traitement (opérateur) et réglages (administrateur, adresse en #admin) ----------
+function afficherVue() {
+  const admin = location.hash === "#admin";
+  document.querySelectorAll(".vue-admin").forEach((x) => { x.hidden = !admin; });
+  document.querySelectorAll(".vue-op").forEach((x) => { x.hidden = !!(admin || (x.id === "depot" && !CAT.depot)); });
+  $("erreur").hidden = true;
+  if (!admin) resumer();
+}
+
+function resumer() {
+  const c = config();
+  const p = CAT.profils.find((x) => x.id === c.profil);
+  $("resume-reglages").textContent = `Réglages en cours : ${p ? p.libelle : "choix libre"} · langues : ${c.langues.join(", ")}`
+    + ` · ${c.categories.length} catégories d'identifiants écartées.`;
+}
+
+$("enregistrer").addEventListener("click", async () => {
+  $("erreur").hidden = true;
+  try {
+    const { source, cible, ...reglages } = config();
+    if (!reglages.langues.length) throw new Error("Cocher au moins une langue.");
+    if (!(reglages.seuil_confiance >= 0 && reglages.seuil_confiance <= 1)) throw new Error("La confiance minimale doit être un nombre entre 0 et 1.");
+    CAT.reglages = (await api("/api/reglages", reglages)).reglages;
+    sauver(config());
+    location.hash = "";
+  } catch (e) { $("erreur").textContent = e.message; $("erreur").hidden = false; }
+});
+$("annuler-reglages").addEventListener("click", () => { location.hash = ""; location.reload(); });
+
+// ---------- dépôt d'enregistrements ----------
+function nomDeLot() {
+  const d = new Date(), n = (x) => String(x).padStart(2, "0");
+  return `lot-${d.getFullYear()}-${n(d.getMonth() + 1)}-${n(d.getDate())}-${n(d.getHours())}${n(d.getMinutes())}`;
+}
+
+let depotEnCours = false;
+async function deposer(fichiers) {
+  if (!fichiers.length || depotEnCours) return;
+  const lot = $("lot").value.trim() || nomDeLot();
+  $("lot").value = lot;
+  depotEnCours = true;
+  $("go").disabled = true;
+  $("fichiers").disabled = true;
+  $("depot-erreur").hidden = true;
+  const refus = [];
+  let n = 0, dossier = null;
+  for (const [i, f] of fichiers.entries()) {
+    $("depot-etat").textContent = `Envoi de ${i + 1} / ${fichiers.length} : ${f.name}`;
+    const ext = f.name.slice(f.name.lastIndexOf(".")).toLowerCase();
+    if (!CAT.extensions.includes(ext)) { refus.push(`${f.name} : format non reconnu`); continue; }
+    try {
+      const r = await fetch(`/api/deposer?lot=${encodeURIComponent(lot)}&nom=${encodeURIComponent(f.name)}`,
+        { method: "POST", headers: { "X-Jeton": JETON, "Content-Type": "application/octet-stream" }, body: f });
+      const d = await r.json().catch(() => ({ erreur: `réponse illisible (${r.status})` }));
+      if (!r.ok) throw new Error(d.erreur || `erreur ${r.status}`);
+      dossier = d.dossier;
+      n++;
+    } catch (e) { refus.push(`${f.name} : ${e.message}`); }
+  }
+  depotEnCours = false;
+  $("go").disabled = false;
+  $("fichiers").disabled = false;
+  $("fichiers").value = "";
+  $("depot-etat").textContent = `${n} fichier(s) déposé(s) dans le lot « ${lot} ».`;
+  if (dossier) {
+    $("source").value = dossier;
+    $("info-source").textContent = $("depot-etat").textContent;
+    const defaut = (CAT.dossiers_defaut || {}).cible;              // une cible par lot
+    if (defaut) $("cible").value = defaut.replace(/[^/]*$/, "") + lot;
+  }
+  if (refus.length) { $("depot-erreur").textContent = refus.join("\n"); $("depot-erreur").hidden = false; }
+}
+
+function preparerDepot() {
+  if (!CAT.depot) return;
+  $("lot").value = nomDeLot();
+  $("fichiers").setAttribute("accept", CAT.extensions.join(","));
+  $("fichiers").addEventListener("change", () => deposer([...$("fichiers").files]));
+  const z = $("zone-depot");
+  z.addEventListener("dragover", (e) => { e.preventDefault(); z.classList.add("survol"); });
+  z.addEventListener("dragleave", () => z.classList.remove("survol"));
+  z.addEventListener("drop", (e) => { e.preventDefault(); z.classList.remove("survol"); deposer([...e.dataTransfer.files]); });
+  // un fichier lâché à côté de la zone ne doit pas remplacer la page
+  ["dragover", "drop"].forEach((t) => window.addEventListener(t, (e) => e.preventDefault()));
 }
 
 function lienValidation(cible) { return `validation.html?t=${encodeURIComponent(JETON)}&cible=${encodeURIComponent(cible)}`; }
@@ -138,14 +228,12 @@ function config() {
 // ---------- mémoire des réglages (navigateur local seulement) ----------
 const CLE_MEMOIRE = "tronconneur.reglages";
 function sauver(c) { try { localStorage.setItem(CLE_MEMOIRE, JSON.stringify(c)); } catch (e) { /* stockage indisponible */ } }
-function restaurer() {
-  let c;
-  try { c = JSON.parse(localStorage.getItem(CLE_MEMOIRE) || "null"); } catch (e) { c = null; }
+function restaurer(c) {
   if (!c) return;
   const radio = (nom, v) => { const r = document.querySelector(`input[name=${nom}][value="${v}"]`); if (r && !r.disabled) r.checked = true; };
   if (c.source) $("source").value = c.source;
   if (c.cible) $("cible").value = c.cible;
-  if (c.mode) radio("mode", c.mode);
+  if (c.mode) { radio("mode", c.mode); remplirSelects(); }
   if (c.decoupage) radio("decoupage", c.decoupage);
   for (const e of ETAPES) if (c[e]) $(e).value = c[e];               // remplirSelects() retombe sur le défaut si indisponible
   if (Array.isArray(c.langues)) document.querySelectorAll("#langues input").forEach((i) => { i.checked = c.langues.includes(i.value); });
@@ -154,7 +242,8 @@ function restaurer() {
   if (c.format) $("format").value = c.format;
   if (typeof c.seuil_confiance === "number") $("seuil").value = c.seuil_confiance;
   if (c.beam_size) $("beam_size").value = String(c.beam_size);
-  if (c.profil) $("profil").value = c.profil;
+  if (c.profil !== undefined) $("profil").value = c.profil;
+  remplirSelects();
 }
 
 $("go").addEventListener("click", async () => {

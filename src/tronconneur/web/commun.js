@@ -32,3 +32,11 @@ function el(tag, attrs = {}, ...enfants) {
   for (const c of enfants.flat()) if (c !== null && c !== undefined) e.append(c.nodeType ? c : document.createTextNode(c));
   return e;
 }
+
+// Bouton « remonter en haut », visible dès que la page a défilé (listes longues de la page de validation).
+(() => {
+  const b = el("button", { id: "haut", type: "button", title: "Remonter en haut de la page", hidden: true,
+    onclick: () => window.scrollTo({ top: 0, behavior: "smooth" }) }, "↑ Haut de page");
+  document.body.append(b);
+  window.addEventListener("scroll", () => { b.hidden = window.scrollY < 400; }, { passive: true });
+})();
