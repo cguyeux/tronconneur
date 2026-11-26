@@ -108,7 +108,7 @@ Seuls `final/` et les enregistrements de `consolide/` sont destinés à sortir, 
 | `<langue>/rejete/` | tronçons invalidés à l'écoute | jamais |
 | `<langue>/anonymise/` | candidats pas encore écoutés | jamais |
 | `.travail/` | cache : toutes les transcriptions, tous les bornages, tous les scores, anciens `consolide.<date>` | jamais |
-| `validation.jsonl`, `controle.jsonl`, `echantillon_ecoute.json` | journaux des décisions humaines (date, tronçon, décision, auteur, motif) et échantillon de contrôle | à garder chez le producteur ; ne partager que des comptes |
+| `validation.jsonl`, `controle.jsonl`, `repechage.jsonl`, `echantillon_ecoute.json` | journaux des décisions humaines (date, tronçon, décision, auteur, motif) et échantillon de contrôle | à garder chez le producteur ; ne partager que des comptes |
 
 Deux réserves. Un tronçon validé reste un enregistrement de voix, et sa transcription peut contenir un identifiant que
 l'écouteur n'a pas remarqué : le corpus est désensibilisé, pas anonyme, et la convention doit le dire. Les noms
@@ -118,9 +118,9 @@ permettent de savoir quels tronçons viennent du même appel.
 ## Mise à jour, arrêt, désinstallation
 
 ```
-sudo VERSION=0.3.0a6 sh install.sh maj     # nouvelle version (ici 0.3.0a6, à adapter) : les données ne bougent pas
+sudo VERSION=0.3.0a7 sh install.sh maj     # nouvelle version (ici 0.3.0a7, à adapter) : les données ne bougent pas
 sudo sh install.sh arreter
-sudo docker rm -f tronconneur && sudo docker image rm tronconneur:0.3.0a6    # désinstaller ; /srv/tronconneur reste
+sudo docker rm -f tronconneur && sudo docker image rm tronconneur:0.3.0a7    # désinstaller ; /srv/tronconneur reste
 ```
 
 ## Sécurité, en deux mots
@@ -136,10 +136,22 @@ ouvert sur toutes les interfaces. Toute requête de données exige le jeton. Le 
 
 Architecture, commandes de développement, construction de l'image : `DEVELOPPEMENT.md` et `packaging/conteneur/`.
 
+## Repêcher un tronçon écarté à tort (double écoute)
+
+Dans l'onglet des écartés de la page de validation, un tronçon écarté sans aucune entité détectée, ou avec une seule
+entité « personne », peut être repêché. Chaque écouteur saisit son nom en haut de la page puis répond « Sans identifiant »
+(touche V) ou « Avec identifiant » (touche I) ; il peut retirer son avis (touche U). Le tronçon entre dans `final/<langue>/`
+quand deux écouteurs de noms différents l'ont jugé sans identifiant ; un seul avis « avec identifiant » le maintient ou le
+remet dans `non_anonymise/`. Les tronçons écartés par une règle (téléphone, courriel…), avec plusieurs entités ou avec une
+seule entité d'une autre catégorie ne se repêchent pas. L'outil compare les noms saisis et ne vérifie pas les identités.
+
+Les catégories « âge » et « date » sont toujours recherchées et ne peuvent pas être décochées.
+
 ## Écoute de contrôle d'un échantillon d'écartés
 
 Pour mesurer ce que l'outil écarte à tort (ou à raison), déposer à la racine d'une cible un fichier `echantillon_ecoute.json`
 (liste de noms de tronçons) puis lancer `tronconneur valider <cible>`. La page restreinte à cet échantillon propose, sur
 chaque tronçon écarté, « Sans identifiant » (touche V), « Avec identifiant » (touche I, motif au choix) et « Annuler »
 (touche U). Ces décisions sont écrites dans `controle.jsonl` et dans la clé `controle` du manifeste ; aucun fichier ne
-bouge et le tronçon reste écarté : un tronçon écarté n'entre jamais dans le corpus par cette voie.
+bouge et le tronçon reste écarté : un tronçon écarté n'entre jamais dans le corpus par cette voie. Un tronçon repêchable
+(section précédente) présente les boutons de repêchage à la place de ceux du contrôle.
