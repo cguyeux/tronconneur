@@ -89,9 +89,13 @@ async function init() {
   for (const [code, nom] of Object.entries(CAT.langues)) {
     $("langues").append(el("label", {}, el("input", { type: "checkbox", value: code, checked: CAT.langues_defaut.includes(code) }), `${nom} (${code})`));
   }
+  const OBLIG = CAT.categories_obligatoires || [];
   for (const [code, desc] of Object.entries(CAT.categories)) {
-    $("categories").append(el("label", {}, el("input", { type: "checkbox", value: code, checked: CAT.categories_defaut.includes(code) }),
-      el("span", {}, code, el("small", {}, desc))));
+    // âge et date ne se décochent pas (P1.33) : un âge ou une date de naissance identifie dans un petit village
+    const obl = OBLIG.includes(code);
+    $("categories").append(el("label", { title: obl ? "Toujours cochée : un âge ou une date de naissance permet de reconnaître une personne." : "" },
+      el("input", { type: "checkbox", value: code, checked: obl || CAT.categories_defaut.includes(code), disabled: obl }),
+      el("span", {}, code, el("small", {}, obl ? `${desc} (obligatoire)` : desc))));
   }
   document.querySelectorAll("input[name=mode], input[name=decoupage]").forEach((r) => r.addEventListener("change", remplirSelects));
   ETAPES.forEach((e) => $(e).addEventListener("change", remplirSelects));
@@ -145,7 +149,7 @@ function restaurer() {
   if (c.decoupage) radio("decoupage", c.decoupage);
   for (const e of ETAPES) if (c[e]) $(e).value = c[e];               // remplirSelects() retombe sur le défaut si indisponible
   if (Array.isArray(c.langues)) document.querySelectorAll("#langues input").forEach((i) => { i.checked = c.langues.includes(i.value); });
-  if (Array.isArray(c.categories)) document.querySelectorAll("#categories input").forEach((i) => { i.checked = c.categories.includes(i.value); });
+  if (Array.isArray(c.categories)) document.querySelectorAll("#categories input").forEach((i) => { i.checked = i.disabled || c.categories.includes(i.value); });
   if (typeof c.lid_par_troncon === "boolean") $("lid_par_troncon").checked = c.lid_par_troncon;
   if (c.format) $("format").value = c.format;
   if (typeof c.seuil_confiance === "number") $("seuil").value = c.seuil_confiance;

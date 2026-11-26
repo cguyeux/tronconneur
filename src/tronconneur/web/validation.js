@@ -1,8 +1,14 @@
 // Page de validation : écoute des tronçons jugés anonymisés, décision valide / invalide, bascule des fichiers.
 const $ = (id) => document.getElementById(id);
 const CIBLE = PARAMS.get("cible") || "";
+// Nom de l'écouteur, gardé sur ce navigateur : la double écoute du repêchage compte des écouteurs distincts.
+window.addEventListener("DOMContentLoaded", () => {
+  const c = document.getElementById("ecouteur");
+  if (c) { c.value = localStorage.getItem("tronconneur_ecouteur") || ""; c.addEventListener("change", () => localStorage.setItem("tronconneur_ecouteur", c.value.trim())); }
+});
 let DONNEES = null, ONGLET = null, COURANT = 0, VISIBLES = [];
 const ECARTES = "__ecartes__";
+const ECOUTEUR = () => ($("ecouteur") ? $("ecouteur").value.trim() : "");
 
 function audioUrl(t) {
   return `/audio?t=${encodeURIComponent(JETON)}&cible=${encodeURIComponent(DONNEES.cible)}&f=${encodeURIComponent(t.fichier)}`;
@@ -36,7 +42,7 @@ function libelleOnglet(l) {
 function compter() {
   document.querySelectorAll("#onglets button[data-langue]").forEach((b) => { b.textContent = libelleOnglet(b.dataset.langue); });
   const a = DONNEES.troncons.filter((t) => t.statut === "anonymise");
-  const v = a.filter((t) => t.validation === "valide");
+  const v = DONNEES.troncons.filter((t) => t.validation === "valide");           // retenus validés et écartés repêchés
   $("n-attente").textContent = a.filter((t) => !t.validation).length;
   $("n-valides").textContent = v.length;
   $("n-invalides").textContent = a.filter((t) => t.validation === "invalide").length;
@@ -65,7 +71,8 @@ function carte(t, i, lectureSeule) {
     el("span", {}, el("b", {}, t.nom), ` · ${d} s · source x=${t.x}, tronçon ${t.y}`, t.locuteur !== null ? ` · locuteur ${t.locuteur}` : "",
       t.mixte ? ` · langue de l'appel : ${t.langue_appel}` : ""),
     el("span", {}, `confiance de transcription ${Math.round(100 * t.confiance)} %`,
-      t.validation ? el("span", { class: "etiquette", style: "margin-left:8px" }, t.validation === "valide" ? "validé" : "invalidé") : "",
+      t.validation ? el("span", { class: "etiquette", style: "margin-left:8px" },
+        t.repeche ? "repêché (deux écoutes)" : t.validation === "valide" ? "validé" : "invalidé") : "",
       t.controle ? el("span", { class: "etiquette", style: "margin-left:8px" },
         t.controle === "sans_identifiant" ? "contrôlé : sans identifiant" : "contrôlé : avec identifiant") : ""));
   const a = el("audio", { controls: true, preload: "none", src: audioUrl(t) });
@@ -92,7 +99,14 @@ function carte(t, i, lectureSeule) {
     });
     actions.append(choix);
   }
-  if (lectureSeule && t.a_controler) {
+  if (lectureSeule && t.repechable) {
+    // Repêchage (P1.33) : tronçon écarté sans entité ou avec une seule entité « personne ». Il entre dans final/ quand deux
+    // écouteurs DISTINCTS l'ont jugé sans identifiant ; un seul « avec identifiant » le maintient écarté. Réversible.
+    actions.append(
+      el("button", { class: "ok", onclick: () => repecher(i, "sans_identifiant") }, "Sans identifiant"),
+      el("button", { class: "ko", onclick: () => repecher(i, "avec_identifiant") }, "Avec identifiant"),
+      (t.repechage || []).length ? el("button", { onclick: () => repecher(i, "annuler") }, "Retirer mon avis") : "");
+  } else if (lectureSeule && t.a_controler) {
     // Écoute de contrôle d'un tronçon ÉCARTÉ (P1.24) : journalisée, aucun fichier ne bouge, le tronçon reste écarté.
     actions.append(
       el("button", { class: "ok", onclick: () => controler(i, "sans_identifiant") }, "Sans identifiant"),
@@ -112,6 +126,10 @@ function carte(t, i, lectureSeule) {
       });
       actions.append(choix);
     }
+  }
+  if (lectureSeule && t.repechable) {
+    const avis = (t.repechage || []).map((x) => `${x.auteur} : ${x.decision === "sans_identifiant" ? "sans identifiant" : "avec identifiant"}`);
+    actions.append(el("span", { class: "note" }, avis.length ? `Avis : ${avis.join(" ; ")}` : "Aucun avis : deux écouteurs distincts sont nécessaires."));
   }
   const enfants = [tete, el("div", { class: "texte" }, t.texte || "(transcription vide)"), actions];
   if (lectureSeule) {
@@ -161,6 +179,27 @@ async function controler(i, decision) {
   } catch (e) { $("erreur").textContent = e.message; $("erreur").hidden = false; }
 }
 
+async function repecher(i, decision) {
+  const t = VISIBLES[i];
+  if (!t || !t.repechable) return;
+  $("erreur").hidden = true;
+  if (!ECOUTEUR()) {
+    $("erreur").textContent = "Indiquez votre nom en haut de la page : le repêchage exige deux écouteurs distincts.";
+    $("erreur").hidden = false;
+    return;
+  }
+  try {
+    const r = await api("/api/repechage", { cible: DONNEES.cible, nom: t.nom, decision, auteur: ECOUTEUR() });
+    t.repeche = r.repeche;
+    t.validation = r.validation;
+    t.fichier = r.fichier;
+    t.repechage = r.repechage;
+    $(`c-${i}`).replaceWith(carte(t, i, true));
+    compter();
+    if (decision !== "annuler") suivant(true); else { COURANT = i; marquerCourant(); }
+  } catch (e) { $("erreur").textContent = e.message; $("erreur").hidden = false; }
+}
+
 function audioCourant() { const c = $(`c-${COURANT}`); return c ? c.querySelector("audio") : null; }
 
 function suivant(apresDecision = false) {
@@ -183,8 +222,10 @@ document.addEventListener("keydown", (e) => {
   else if (k === "v" && ONGLET !== ECARTES) decider(COURANT, "valide");
   else if (k === "i" && ONGLET !== ECARTES) decider(COURANT, "invalide");
   else if (k === "u" && ONGLET !== ECARTES) decider(COURANT, "annuler");
-  else if (ONGLET === ECARTES && (k === "v" || k === "i" || k === "u"))
-    controler(COURANT, k === "v" ? "sans_identifiant" : k === "i" ? "avec_identifiant" : "annuler");
+  else if (ONGLET === ECARTES && (k === "v" || k === "i" || k === "u")) {
+    const t = VISIBLES[COURANT], d = k === "v" ? "sans_identifiant" : k === "i" ? "avec_identifiant" : "annuler";
+    if (t && t.repechable) repecher(COURANT, d); else controler(COURANT, d);
+  }
   else if (k === "arrowdown" || k === "j") { e.preventDefault(); suivant(); }
   else if (k === "arrowup" || k === "k") { e.preventDefault(); if (COURANT > 0) { COURANT--; marquerCourant(); } }
 });

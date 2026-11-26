@@ -22,7 +22,9 @@
       <div><span class="note">Écartés par l'outil</span><b id="n-ecartes">–</b></div>
     </div>
     <p class="note">Écoutez chaque tronçon. <b>Valide</b> : aucune information qui permettrait de reconnaître une personne ou un lieu précis ; le tronçon bascule dans <code id="dossier-final">final/</code>. <b>Invalide</b> : le tronçon contient un risque de désanonymisation (nom, adresse, numéro, détail reconnaissable…) ; il bascule dans <code>rejete/</code>. Une décision peut être annulée.</p>
+    <p class="note"><b>Repêchage.</b> Dans l'onglet des écartés, un tronçon que l'outil a écarté sans aucune entité détectée, ou avec une seule entité « personne », peut être repêché : il entre dans <code>final/</code> quand deux écouteurs distincts (noms différents, indiqués ci-dessous) l'ont jugé sans identifiant ; un seul avis « avec identifiant » le maintient écarté. Chaque avis se retire. L'outil ne peut pas vérifier l'identité : les deux écoutes doivent venir de deux personnes réelles, qui écoutent chacune pour elle-même, et chacune garde toujours le même nom d'une séance à l'autre.</p>
     <p class="raccourcis"><kbd>Espace</kbd> écouter ou mettre en pause · <kbd>V</kbd> valide · <kbd>I</kbd> invalide · <kbd>U</kbd> annuler · <kbd>↓</kbd> <kbd>↑</kbd> tronçon suivant ou précédent ·
+      <label class="choix">votre nom (repêchage) <input type="text" id="ecouteur" size="14" autocomplete="off"></label>
       <label class="choix"><input type="checkbox" id="auto" checked> lecture automatique du suivant</label>
       <label class="choix"><input type="checkbox" id="seulement-attente"> n'afficher que ceux à écouter</label></p>
   </section>

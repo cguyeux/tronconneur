@@ -28,10 +28,11 @@ from pathlib import Path
 from . import __version__, audio, catalogue, langues as langues_mod
 from .catalogue import OPTIONS_PAR_ID, chemin_modele
 from .decoupage import decouper
-from .identifiants import CATEGORIES, DEFAUT as CATEGORIES_DEFAUT, SEUIL_PAROLE, VERSION_DECISION, Detecteur, decider
+from .identifiants import CATEGORIES, CATEGORIES_OBLIGATOIRES, DEFAUT as CATEGORIES_DEFAUT, SEUIL_PAROLE, VERSION_DECISION, \
+    Detecteur, classe_ecart, decider
 from .inventaire import inventorier
-from .sortie import (deplacer_troncon, dossier_troncon, ecrire_json, ecrire_readme, journaliser_validation,
-                     lire_manifeste, localiser_troncon, maintenant, nom_troncon)
+from .sortie import (CLASSES_REPECHABLES, deplacer_troncon, dossier_troncon, ecrire_json, ecrire_readme, journaliser_validation,
+                     lire_manifeste, localiser_troncon, maintenant, nom_troncon, repeche_acquis)
 from .vad import SileroVAD, probas_energie, probs_to_segments
 
 ETAPES = [("inventaire", "Inventaire des fichiers", 0.03), ("lid", "Identification de la langue", 0.10),
@@ -72,6 +73,11 @@ class Config:
         # chemins absolus dès la construction : l'empreinte ne doit pas dépendre du répertoire courant du lancement
         self.source = str(Path(self.source).expanduser().resolve())
         self.cible = str(Path(self.cible).expanduser().resolve())
+        # âge et date ne se décochent pas (P1.33) : ajoutés d'office, avant toute empreinte de décision
+        if isinstance(self.categories, list) and any(c not in self.categories for c in CATEGORIES_OBLIGATOIRES):
+            inconnues = [c for c in self.categories if c not in CATEGORIES]
+            if not inconnues:
+                self.categories = [c for c in CATEGORIES if c in self.categories or c in CATEGORIES_OBLIGATOIRES]
 
     def verifier(self) -> None:
         if self.mode not in catalogue.MODES:
@@ -579,10 +585,15 @@ class Pipeline:
                        "mixte": r.get("mixte", False), "statut": v["statut"], "motifs": v["motifs"],
                        "entites": v["entites"], "texte": r["texte"], "confiance": r["confiance"],
                        "hallucination": r.get("hallucination"), "parole_max": pm, "validation": None, "valide_le": None}
+                ent["classe_ecart"] = classe_ecart(v["motifs"], v["entites"])
                 ancien = anciennes.get(nom)
+                if ancien and ancien.get("repechage") and ent["classe_ecart"] in CLASSES_REPECHABLES:
+                    ent["repechage"] = ancien["repechage"]             # votes de la double écoute : propriété de l'audio
                 if ancien and ancien.get("validation"):
                     if v["statut"] == "anonymise":
                         ent["validation"], ent["valide_le"] = ancien["validation"], ancien.get("valide_le")
+                    elif ancien.get("repeche") and ent["classe_ecart"] in CLASSES_REPECHABLES and repeche_acquis(ent.get("repechage")):
+                        ent["repeche"], ent["validation"], ent["valide_le"] = True, "valide", ancien.get("valide_le")
                     else:                          # l'outil juge désormais le tronçon non anonymisé : la validation tombe
                         revoques.append(nom)
                         journaliser_validation(self.cible, nom, "revoque", "outil",

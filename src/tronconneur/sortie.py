@@ -24,6 +24,8 @@ from .langues import libelle
 VERSION_MANIFESTE = 1
 _VERROU = threading.RLock()
 STATUTS = ("anonymise", "non_anonymise", "rejete")
+# Classes d'écart repêchables sous double écoute (P1.33) : A aucune entité, B une seule entité « personne ».
+CLASSES_REPECHABLES = ("A", "B")
 
 
 def nom_troncon(x: int, y: int) -> str:
@@ -139,7 +141,7 @@ def ecrire_readme(cible: Path, man: dict) -> None:
         L.append(f"| `{relatif_troncon(t)}` "
                  f"| {t['x']} | {t['y']} | {t['debut']:.2f} | {t['fin']:.2f} | "
                  f"{'' if t.get('locuteur') is None else t['locuteur']} | {t['langue']} | {t['statut']} | "
-                 f"{', '.join(t.get('motifs', []))} | {t.get('validation') or ''} |")
+                 f"{', '.join(t.get('motifs', []))} | {t.get('validation') or ''}{' (repêché)' if t.get('repeche') else ''} |")
     (cible / "README.md").write_text("\n".join(L) + "\n", encoding="utf-8")
     ecrire_readme_final(cible, man)
 
@@ -153,7 +155,7 @@ def ecrire_readme_final(cible: Path, man: dict) -> None:
     L = ["# Tronçons anonymisés et validés à l'écoute", "",
          f"Mis à jour le {maintenant()}. {len(valides)} tronçons, "
          f"{_fmt_duree(sum(t['fin'] - t['debut'] for t in valides))} au total.", "",
-         "Chaque tronçon a été jugé sans identifiant par un détecteur automatique, puis écouté et validé par une personne. "
+         "Chaque tronçon a été jugé sans identifiant par un détecteur automatique, puis écouté et validé par une personne ; un tronçon que le détecteur avait écarté (sans entité ou avec une seule entité « personne ») n'y figure que si deux personnes distinctes l'ont jugé sans identifiant. "
          "L'anonymisation ne peut pas être garantie à 100 %. Les tronçons d'un même appel partagent le même `x`.", ""]
     for lang in sorted({t["langue"] for t in valides}):
         lt = [t for t in valides if t["langue"] == lang]
@@ -234,6 +236,67 @@ def appliquer_controle(cible: Path, nom: str, decision: str, motif: str = "", au
         with open(cible / "controle.jsonl", "a", encoding="utf-8") as f:
             f.write(json.dumps({"date": maintenant(), "troncon": nom, "decision": decision, "auteur": auteur,
                                 **({"motif": motif} if motif else {})}, ensure_ascii=False) + "\n")
+        return t
+
+
+def _cle_auteur(auteur: str) -> str:
+    return " ".join((auteur or "").split()).casefold()
+
+
+def repeche_acquis(votes: dict | None) -> bool:
+    """Double écoute acquise : au moins deux auteurs distincts ont jugé le tronçon « sans identifiant » et aucun
+    « avec identifiant » (un seul avis contraire suffit à le maintenir écarté)."""
+    v = [x["decision"] for x in (votes or {}).values()]
+    return v.count("sans_identifiant") >= 2 and "avec_identifiant" not in v
+
+
+def appliquer_repechage(cible: Path, nom: str, decision: str, auteur: str) -> dict:
+    """Repêchage d'un tronçon ÉCARTÉ de classe A ou B (P1.33, demande 4 de Rawi Hamdan) par DOUBLE ÉCOUTE : chaque écouteur
+    pose `sans_identifiant` ou `avec_identifiant` (ou `annuler` son propre avis), les avis vont dans la clé `repechage`
+    du manifeste (un par auteur) et dans `repechage.jsonl`. Dès que deux auteurs distincts disent « sans identifiant »
+    et qu'aucun ne dit le contraire, le tronçon bascule dans final/<langue>/ (`repeche: true`, `validation: valide`, statut
+    inchangé : l'outil l'a jugé écarté). Tout avis contraire ou retrait qui défait l'acquis le ramène dans non_anonymise/.
+    Déplacements seulement, réversible. Les classes C (règle) et D (plusieurs entités) ne se repêchent pas ; un tronçon
+    retenu se valide par `appliquer_decision`. L'auteur est obligatoire : sans lui, pas de deuxième oreille."""
+    if decision not in ("sans_identifiant", "avec_identifiant", "annuler"):
+        raise ValueError(f"décision de repêchage inconnue : {decision}")
+    cle = _cle_auteur(auteur)
+    if not cle:
+        raise ValueError("le repêchage exige le nom de l'écouteur : deux écouteurs distincts sont nécessaires")
+    cible = Path(cible)
+    with _VERROU:
+        man = lire_manifeste(cible)
+        t = next((t for t in man["troncons"] if t["nom"] == nom), None)
+        if t is None:
+            raise KeyError(f"tronçon inconnu : {nom}")
+        if t["statut"] == "anonymise":
+            raise ValueError("un tronçon retenu se valide ; le repêchage ne vaut que pour un tronçon écarté")
+        if t.get("classe_ecart") not in CLASSES_REPECHABLES:
+            raise ValueError("seuls les tronçons écartés sans entité (A) ou avec une seule entité « personne » (B) se repêchent")
+        votes = t.setdefault("repechage", {})
+        if decision == "annuler":
+            votes.pop(cle, None)
+        else:
+            votes[cle] = {"auteur": " ".join(auteur.split()), "decision": decision, "date": maintenant()}
+        if not votes:
+            t.pop("repechage")
+        avant = bool(t.get("repeche"))
+        apres = repeche_acquis(t.get("repechage"))
+        if avant != apres:
+            src = localiser_troncon(cible, t) or dossier_troncon(cible, t)
+            t["repeche"] = apres
+            t["validation"] = "valide" if apres else None
+            t["valide_le"] = maintenant() if apres else None
+            if not apres:
+                t.pop("repeche")
+            deplacer_troncon(src, dossier_troncon(cible, t), t)
+            journaliser_validation(cible, nom, "valide" if apres else "annuler", "repechage", repeche=apres)
+        ecrire_json(cible / "manifeste.json", man)
+        with open(cible / "repechage.jsonl", "a", encoding="utf-8") as f:
+            f.write(json.dumps({"date": maintenant(), "troncon": nom, "decision": decision, "auteur": auteur,
+                                "repeche": apres}, ensure_ascii=False) + "\n")
+        if avant != apres:
+            ecrire_readme(cible, man)
         return t
 
 

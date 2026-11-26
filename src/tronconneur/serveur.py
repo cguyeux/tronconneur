@@ -24,9 +24,10 @@ from urllib.parse import parse_qs, urlparse
 
 from . import __version__, catalogue, langues
 from .audio import EXTENSIONS
-from .identifiants import CATEGORIES, DEFAUT as CATEGORIES_DEFAUT
+from .identifiants import CATEGORIES, CATEGORIES_OBLIGATOIRES, DEFAUT as CATEGORIES_DEFAUT
 from .pipeline import Config, Etat, Pipeline
-from .sortie import MOTIFS_INVALIDATION, appliquer_controle, appliquer_decision, lire_manifeste, poser_motif, relatif_troncon
+from .sortie import (CLASSES_REPECHABLES, MOTIFS_INVALIDATION, appliquer_controle, appliquer_decision, appliquer_repechage,
+                     lire_manifeste, poser_motif, relatif_troncon)
 
 WEB = Path(__file__).resolve().parent / "web"
 
@@ -113,6 +114,7 @@ class Application:
                 "modes": {"portable": {"dispo": True, "motif": "processeur"}, "gpu": {"dispo": gpu_ok, "motif": gpu_motif}},
                 "etapes": etapes, "defauts": defauts, "langues": langues.LANGUES, "langues_defaut": langues.DEFAUT,
                 "categories": CATEGORIES, "categories_defaut": CATEGORIES_DEFAUT,
+                "categories_obligatoires": list(CATEGORIES_OBLIGATOIRES),
                 # dossiers proposés d'office quand la page est vierge (conteneur : le volume de données)
                 "dossiers_defaut": {"source": os.environ.get("TRONCONNEUR_SOURCE_DEFAUT", ""),
                                     "cible": os.environ.get("TRONCONNEUR_CIBLE_DEFAUT", "")},
@@ -153,9 +155,12 @@ class Application:
                 continue
             out.append({k: t.get(k) for k in ("nom", "x", "y", "langue", "langue_appel", "mixte", "debut", "fin",
                                                "texte", "confiance", "statut", "motifs", "validation", "locuteur",
-                                               "motif_invalidation", "controle", "motif_controle")}
+                                               "motif_invalidation", "controle", "motif_controle", "classe_ecart", "repeche")}
                        | {"fichier": relatif_troncon(t),
                           "a_controler": ech is not None and t["statut"] != "anonymise",
+                          "repechable": t["statut"] != "anonymise" and t.get("classe_ecart") in CLASSES_REPECHABLES,
+                          "repechage": [{"auteur": x["auteur"], "decision": x["decision"]}
+                                        for x in (t.get("repechage") or {}).values()],
                           "entites": [{"categorie": e["categorie"], "texte": e["texte"], "source": e["source"]}
                                       for e in t.get("entites", [])]})
         return {"cible": str(Path(cible).resolve()), "troncons": out, "config": man.get("config", {}),
@@ -291,6 +296,12 @@ def fabriquer_handler(app: Application, port_ref: dict):
                 if u.path == "/api/controle":
                     t = appliquer_controle(Path(d["cible"]), d["nom"], d["decision"], d.get("motif", ""), d.get("auteur", ""))
                     return self._json({"ok": True, "controle": t.get("controle"), "motif": t.get("motif_controle", "")})
+                if u.path == "/api/repechage":
+                    t = appliquer_repechage(Path(d["cible"]), d["nom"], d["decision"], d.get("auteur", ""))
+                    return self._json({"ok": True, "repeche": bool(t.get("repeche")), "validation": t.get("validation"),
+                                       "fichier": relatif_troncon(t),
+                                       "repechage": [{"auteur": x["auteur"], "decision": x["decision"]}
+                                                     for x in (t.get("repechage") or {}).values()]})
                 if u.path == "/api/motif":
                     t = poser_motif(Path(d["cible"]), d["nom"], d.get("motif", ""), d.get("auteur", ""))
                     return self._json({"ok": True, "motif": t.get("motif_invalidation", "")})

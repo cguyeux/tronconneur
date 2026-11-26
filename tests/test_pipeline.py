@@ -96,14 +96,15 @@ def test_redecision_deplace_et_revoque(tmp_path, source, sans_modeles, monkeypat
     _executer(monkeypatch, _cfg(source, cible), FauxWhisper(TEXTES))
     appliquer_decision(cible, nom_troncon(1, 1), "valide", "testeur")
     assert _ou(cible, nom_troncon(1, 1)) == ["final/fr"]
-    # 1. on ne compte plus l'âge : le tronçon « elle a 45 ans » devient anonymisé et est DÉPLACÉ (pas réextrait)
-    cats = [c for c in Config.__dataclass_fields__["categories"].default_factory() if c != "age"]
+    # 1. on ne compte plus l'adresse (âge et date sont obligatoires depuis P1.33) : le tronçon « j'habite 12 rue de la Paix »
+    #    devient anonymisé et est DÉPLACÉ (pas réextrait)
+    cats = [c for c in Config.__dataclass_fields__["categories"].default_factory() if c != "adresse"]
     etat = Etat()
     man = _executer(monkeypatch, _cfg(source, cible, categories=cats), FauxWhisper([]), etat)
     assert any("recalculées sans retranscrire" in l for l in etat.journal)
-    assert {t["nom"]: t["statut"] for t in man["troncons"]}[nom_troncon(2, 1)] == "anonymise"
-    assert _ou(cible, nom_troncon(2, 1)) == ["fr/anonymise"]
-    assert _ou(cible, nom_troncon(2, 1), "txt") == ["fr/anonymise"]
+    assert {t["nom"]: t["statut"] for t in man["troncons"]}[nom_troncon(1, 2)] == "anonymise"
+    assert _ou(cible, nom_troncon(1, 2)) == ["fr/anonymise"]
+    assert _ou(cible, nom_troncon(1, 2), "txt") == ["fr/anonymise"]
     assert [t for t in man["troncons"] if t["nom"] == nom_troncon(1, 1)][0]["validation"] == "valide"
     assert len(list((cible / ".travail").glob("identifiants.*"))) == 1                 # anciens verdicts mis de côté
     # 2. seuil de confiance au-dessus de la confiance du faux : tout devient non anonymisé, la validation est révoquée
@@ -196,3 +197,21 @@ def test_redecider_signale_ou_fusionne_les_categories_masquees(tmp_path, source,
     assert "maladie" not in capsys.readouterr().err and vu[-1] == ancien + ["maladie"]
     assert cli.main(["redecider", str(cible), "--categories", "personne,maladie"]) == 0
     assert vu[-1] == ["personne", "maladie"]
+
+
+def test_repechage_survit_a_la_redecision(tmp_path, source, sans_modeles, monkeypatch):
+    """P1.33 : un tronçon repêché (double écoute) reste dans final/ quand le tri est rejoué, tant que sa classe d'écart
+    est repêchable ; il retombe dans non_anonymise/ si le tri en fait un tronçon à règle ou à entités multiples."""
+    from tronconneur.sortie import appliquer_repechage
+    cible = tmp_path / "cible"
+    # confiance exigée au-dessus de celle du faux : tout est écarté, classe A (motif ASR seul, aucune entité)
+    man = _executer(monkeypatch, _cfg(source, cible, seuil_confiance=0.95), FauxWhisper(TEXTES))
+    t11 = [t for t in man["troncons"] if t["nom"] == nom_troncon(1, 1)][0]
+    assert t11["statut"] == "non_anonymise" and t11["classe_ecart"] == "A"
+    appliquer_repechage(cible, nom_troncon(1, 1), "sans_identifiant", "Rawi")
+    t = appliquer_repechage(cible, nom_troncon(1, 1), "sans_identifiant", "Guillaume")
+    assert t["repeche"] and _ou(cible, nom_troncon(1, 1)) == ["final/fr"]
+    man = _executer(monkeypatch, _cfg(source, cible, seuil_confiance=0.95), FauxWhisper([]), redecision=True)
+    t11 = [t for t in man["troncons"] if t["nom"] == nom_troncon(1, 1)][0]
+    assert t11["repeche"] and t11["validation"] == "valide" and len(t11["repechage"]) == 2
+    assert _ou(cible, nom_troncon(1, 1)) == ["final/fr"]

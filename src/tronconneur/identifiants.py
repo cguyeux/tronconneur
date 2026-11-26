@@ -36,6 +36,10 @@ CATEGORIES = {
     "commune": "noms de communes et de villes",
     "maladie": "pathologies et données de santé",
 }
+# Catégories que l'utilisateur ne peut pas décocher (P1.33) : un âge ou une date de naissance identifie dans un petit
+# village ; mesuré sur le lot SDIS 01, les décocher laisse passer 3 porteurs de plus parmi 162 retenus. Ajoutées d'office
+# à `Config.categories`, cochées et grisées dans la page de lancement. `sensible` et `maladie` restent un choix du site.
+CATEGORIES_OBLIGATOIRES = ("age", "date")
 DEFAUT = ["personne", "adresse", "telephone", "courriel", "identifiant", "plaque", "date", "age", "sensible", "maladie"]
 # Seuil GLiNER propre à certaines catégories, plus bas que le seuil général : l'audit de fuite P1.4 (2026-10-16) a trouvé
 # des dates, des diagnostics et des noms de rue sous 0,3 ; abaissé à 0,15 pour date, sensible et adresse (3 fuites nettes
@@ -310,6 +314,26 @@ class Detecteur:
                 if cat in self.categories:
                     out.append(regles.Detection(cat, s, e, texte[s:e], "xlmr", round(sc, 4), typ))
         return sorted(filtrer_generiques(out), key=lambda d: (d.start, d.end))
+
+
+# Classes d'un tronçon ÉCARTÉ (P1.33, `résultats/p1_33/instruction.md`) : A aucune entité (motif ASR seul : confiance
+# basse, hallucination, sans parole), B une seule entité de catégorie personne, B_autre une seule entité d'une autre
+# catégorie, C une règle déclenchée (34 porteurs sur 34 mesurés), D plusieurs entités (environ un porteur sur deux).
+# Seules A et B sont repêchables, sous double écoute (`sortie.CLASSES_REPECHABLES`, `sortie.appliquer_repechage`).
+
+
+def classe_ecart(motifs: list[str], entites: list[dict]) -> str | None:
+    """Classe d'écart d'un tronçon d'après son verdict ; `None` pour un tronçon retenu. `entites` : dicts du manifeste
+    (déjà filtrés par les empans génériques et les « personne » non nominatifs)."""
+    if not motifs:
+        return None
+    if any(e["source"] == "regles" for e in entites):
+        return "C"
+    if not entites:
+        return "A"
+    if len(entites) > 1:
+        return "D"
+    return "B" if entites[0]["categorie"] == "personne" else "B_autre"
 
 
 def decider(asr: dict, entites: list[regles.Detection], *, seuil_confiance: float = 0.55,
