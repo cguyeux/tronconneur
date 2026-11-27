@@ -244,6 +244,12 @@ function restaurer(c) {
   if (c.beam_size) $("beam_size").value = String(c.beam_size);
   if (c.profil !== undefined) $("profil").value = c.profil;
   remplirSelects();
+  // Un profil nommé fait foi : une mémoire écrite par la 0.3.0a6 peut afficher « base » avec les modèles du profil
+  // « cpu » (P1.37). On le réapplique ; indisponible ou inconnu sur cette machine, la page repasse en choix libre.
+  if (c.profil) {
+    if (CAT.profils.some((p) => p.id === c.profil && p.dispo)) { $("profil").value = c.profil; appliquerProfil(); }
+    else $("profil").value = "";
+  }
 }
 
 $("go").addEventListener("click", async () => {
