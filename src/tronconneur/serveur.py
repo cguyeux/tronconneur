@@ -128,7 +128,9 @@ class Application:
         noms = {f.name for f in fields(Config)}
         if not isinstance(d.get("source"), str) or not isinstance(d.get("cible"), str):
             raise ValueError("source et cible : chemins attendus")
-        cfg = Config(**{k: v for k, v in d.items() if k in noms})
+        # la liste de termes du site est celle de l'administrateur : jamais un chemin envoyé par le navigateur (P1.38)
+        cfg = Config(**{k: v for k, v in d.items() if k in noms and k != "fichier_termes"},
+                     fichier_termes=depot.fichier_termes_actif())
         cfg.verifier()
         self.etat = Etat()
         self.etat.reinit(str(Path(cfg.cible).resolve()))
@@ -295,6 +297,8 @@ def fabriquer_handler(app: Application, port_ref: dict):
                     return self._json(app.catalogue())
                 if u.path == "/api/etat":
                     return self._json(app.etat.instantane())
+                if u.path == "/api/termes":
+                    return self._json({"texte": depot.lire_termes()})
                 if u.path == "/api/ls":
                     ch = (q.get("chemin") or [""])[0]
                     return self._json({"racines": racines()} | (lister_dossier(ch) if ch else {}))
@@ -317,6 +321,8 @@ def fabriquer_handler(app: Application, port_ref: dict):
                 d = self._corps()
                 if u.path == "/api/reglages":
                     return self._json({"ok": True, "reglages": depot.enregistrer_reglages(d)})
+                if u.path == "/api/termes":
+                    return self._json(depot.enregistrer_termes(d.get("texte")))
                 if u.path == "/api/lancer":
                     return self._json(app.lancer(d))
                 if u.path == "/api/arreter":

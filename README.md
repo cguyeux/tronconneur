@@ -67,6 +67,13 @@ l'image et le conteneur, et vérifie que la page de lancement répond. Sa sortie
 elle ne contient ni le jeton, ni les journaux, ni aucun nom d'enregistrement. Y joindre le message d'erreur affiché, la
 durée d'une passe et le navigateur utilisé sur le poste de l'opérateur.
 
+## Langues
+
+Français, anglais, allemand, espagnol, polonais, russe, italien, arabe et portugais. Le portugais (ajouté le 2026-12-03) n'a été
+essayé que sur six phrases de parole lue du corpus public FLEURS (portugais du Brésil), passées en qualité téléphonique :
+langue reconnue, transcription lisible. Aucun appel d'urgence ni aucun accent européen n'a été essayé, et le taux de fuite
+dans cette langue n'est pas mesuré ; un essai avec des appels réels reste nécessaire.
+
 ## Pour les opérateurs
 
 1. Déposer les enregistrements à traiter (wav, mp3, m4a, ogg, flac…) depuis la page de lancement : choisir les
@@ -92,6 +99,14 @@ durée d'une passe et le navigateur utilisé sur le poste de l'opérateur.
 6. Les résultats sont dans `/srv/tronconneur/cible/<nom de la cible>` sur le serveur : `final/` (tronçons) et `consolide/`
    (enregistrements plus longs) sont le corpus désensibilisé ; `README.md` et `manifeste.json` y gardent la correspondance avec les appels d'origine, et sont donc
    sensibles.
+
+Le champ « Durée minimale d'écoute » de la page de réglages (3 secondes par défaut, 0 pour couper le filtre, en ligne de
+commande `--duree-min`) écarte de l'écoute les tronçons plus courts que cette durée, que le détecteur d'identifiants ait vu
+quelque chose ou non ; un tronçon ainsi écarté se repêche comme les autres.
+
+Une cible traitée avant la 0.3.0a8 n'a pas cette durée enregistrée : un nouveau tri lui applique les 3 secondes, et un tronçon
+plus court déjà validé quitte `final/` (ligne `revoque` dans `validation.jsonl`). Pour le garder, mettre le champ à 0 avant
+de relancer, ou donner `--duree-min 0` à `tronconneur redecider`.
 
 La détection des identifiants est une aide au tri, pas une garantie : la validation à l'écoute est ce qui rend un tronçon
 publiable. Un tronçon invalidé n'est jamais perdu : il est déplacé, pas supprimé.
@@ -122,9 +137,9 @@ permettent de savoir quels tronçons viennent du même appel.
 ## Mise à jour, arrêt, désinstallation
 
 ```
-sudo VERSION=0.3.0a7 sh install.sh maj     # nouvelle version (ici 0.3.0a7, à adapter) : les données ne bougent pas
+sudo VERSION=0.3.0a8 sh install.sh maj     # nouvelle version (ici 0.3.0a8, à adapter) : les données ne bougent pas
 sudo sh install.sh arreter
-sudo docker rm -f tronconneur && sudo docker image rm tronconneur:0.3.0a7    # désinstaller ; /srv/tronconneur reste
+sudo docker rm -f tronconneur && sudo docker image rm tronconneur:0.3.0a8    # désinstaller ; /srv/tronconneur reste
 ```
 
 ## Sécurité, en deux mots
@@ -150,6 +165,24 @@ remet dans `non_anonymise/`. Les tronçons écartés par une règle (téléphone
 seule entité d'une autre catégorie ne se repêchent pas. L'outil compare les noms saisis et ne vérifie pas les identités.
 
 Les catégories « âge » et « date » sont toujours recherchées et ne peuvent pas être décochées.
+
+## Liste de termes à bannir propre au site
+
+Dans l'interface web, l'administrateur saisit la liste dans la page des réglages (adresse en `#admin`, section « Ce qui rend un
+tronçon non anonyme ») : elle est gardée sur le serveur à côté des réglages (`.termes.txt`) et s'applique à chaque lancement ; le
+navigateur n'envoie jamais de chemin. En ligne de commande, un fichier texte UTF-8, un terme par ligne (`#` ouvre un commentaire), donné par `--termes <fichier>` à `tronconneur run`
+ou `tronconneur redecider` (`--sans-termes` la retire d'une cible), fait écarter tout tronçon dont le transcrit contient un
+de ces termes : noms de bâtiments, de personnes, éléments de sécurité du site. Un terme peut compter plusieurs mots. La
+comparaison ignore casse, accents, ponctuation et espaces, et tolère les déformations de la transcription (aucune faute sous
+5 lettres, une de 5 à 11, deux dès 12 ; les chiffres doivent être identiques). Un nom qui diffère d'une lettre d'un terme
+est donc écarté aussi. Un tronçon écarté par un terme ne se repêche pas. La liste n'est pas une garantie : un nom que la
+transcription écrit à plus d'une lettre du terme (plus de deux dès 12 lettres, aucune faute sous 5) n'est pas reconnu et son
+tronçon reste dans le corpus. Mesuré par approche, en cherchant les noms détectés par Whisper turbo dans les transcrits de Whisper small sur les mêmes appels,
+environ la moitié des noms ne sont pas retrouvés (retrouvés : 51 % sans tolérance et 57 % avec sur la 911, 46 % et 55 % au SDIS 01) : le plus souvent le
+modèle a entendu autre chose, non une lettre de travers, et aucune comparaison tolérante n'y change rien. Le taux sur la liste
+réelle d'un site reste à mesurer.
+Lister aussi les variantes d'écriture courantes d'un nom, et l'écouter à la validation, reste nécessaire. Le contenu de la liste n'est écrit dans aucun
+fichier de la cible : seule son empreinte y figure, de quoi rejouer le tri sans retranscrire quand elle change.
 
 ## Écoute de contrôle d'un échantillon d'écartés
 

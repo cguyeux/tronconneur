@@ -76,3 +76,12 @@ def test_pipeline_sans_modele_silero_ne_filtre_pas_et_le_dit(tmp_path, source, s
     man = _executer(monkeypatch, _cfg(source, tmp_path / "cible"), FauxWhisper(TEXTES), etat)
     assert all(t["statut"] == "anonymise" and t["parole_max"] is None for t in man["troncons"])
     assert any("sans parole ne sont pas filtrés" in m for m in etat.instantane()["journal"]), etat.instantane().keys()
+
+
+def test_decision_troncon_trop_court_ecarte():
+    v = decider(_asr(), [], duree_s=2.4)
+    assert v.statut == "non_anonymise" and v.motifs == ["troncon_trop_court"]
+    assert decider(_asr(), [], duree_s=3.0).statut == "anonymise"                         # le seuil lui-même est retenu
+    assert decider(_asr(), [], duree_s=None).statut == "anonymise"                        # durée inconnue : pas de filtre
+    assert decider(_asr(), [], duree_s=0.5, duree_min_s=0.0).statut == "anonymise"        # filtre coupé
+    assert VERSION_DECISION >= 7

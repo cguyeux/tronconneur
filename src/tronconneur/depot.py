@@ -18,6 +18,7 @@ from pathlib import Path
 
 from .audio import EXTENSIONS
 from .pipeline import Config
+from .termes import Termes
 from .sortie import ecrire_json
 
 TAILLE_MAX = 2 * 1024 ** 3                      # par fichier
@@ -89,9 +90,48 @@ def chemin_reglages() -> Path:
     return Path.home() / ".tronconneur_reglages.json"
 
 
+def chemin_termes() -> Path:
+    """Liste de termes à bannir du site (P1.38), à côté des réglages : l'administrateur la saisit dans la page, jamais un
+    chemin choisi depuis le navigateur."""
+    return chemin_reglages().with_name(".termes.txt")
+
+
+def lire_termes() -> str:
+    try:
+        return chemin_termes().read_text(encoding="utf-8")
+    except OSError:
+        return ""
+
+
+def enregistrer_termes(texte: str) -> dict:
+    """Valide (terme trop court : refus avec son numéro de ligne) puis écrit la liste ; une liste vide l'efface sans supprimer
+    le fichier. Rend le nombre de termes."""
+    if not isinstance(texte, str):
+        raise ValueError("termes : texte attendu")
+    f = chemin_termes()
+    f.parent.mkdir(parents=True, exist_ok=True)
+    temp = f.with_name(f.name + ".nouveau")
+    try:
+        temp.write_text(texte, encoding="utf-8")
+        n = len(Termes.lire(temp))             # ValueError avec la ligne fautive, sans toucher la liste en place
+        os.replace(temp, f)
+    finally:
+        temp.unlink(missing_ok=True)
+    return {"ok": True, "n": n}
+
+
+def fichier_termes_actif() -> str:
+    """Chemin de la liste du site si elle porte au moins un terme, sinon chaîne vide (aucune liste)."""
+    f = chemin_termes()
+    try:
+        return str(f) if f.is_file() and len(Termes.lire(f)) else ""
+    except ValueError:
+        return ""
+
+
 def _modeles_reglages() -> dict:
     d = asdict(Config(source=".", cible="."))
-    del d["source"], d["cible"]
+    del d["source"], d["cible"], d["fichier_termes"]      # la liste a son propre fichier et sa propre route
     return d | {"profil": ""}                   # le profil n'est qu'un raccourci de la page
 
 

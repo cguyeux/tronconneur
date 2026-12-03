@@ -147,6 +147,20 @@
       <input type="number" id="seuil" min="0" max="1" step="0.05" value="0.55"></div>
     <p class="note">Entre 0 et 1 : la certitude moyenne du modèle sur son propre texte. Plus haut, on écarte plus de tronçons
       douteux ; plus bas, on en garde davantage à écouter. 0,55 est la valeur conseillée.</p>
+    <div class="ligne"><label class="titre" for="duree_min">Durée minimale d'écoute (secondes)</label>
+      <input type="number" id="duree_min" min="0" max="30" step="0.5" value="3"></div>
+    <p class="note">Un tronçon plus court que cette durée n'est pas retenu pour l'écoute. 3 secondes est la valeur par défaut :
+      elle retire environ un cinquième des tronçons sans retirer de fuite entendue sur les lots mesurés. 0 coupe le filtre.</p>
+    <h3 class="sous-titre">Termes à bannir propres au site</h3>
+    <p class="note">Un terme par ligne (noms de bâtiments, de personnes, éléments de sécurité) ; <code>#</code> ouvre un
+      commentaire. Tout tronçon dont le transcrit en contient un est écarté en entier et ne peut pas être repêché. La
+      comparaison ignore casse, accents et ponctuation et tolère une faute de transcription (aucune sous 5 lettres, une de 5 à 11,
+      deux dès 12 ; les chiffres doivent être exacts). <b>Ce n'est pas une garantie</b> : un nom que la transcription écrit
+      autrement n'est pas reconnu. Inscrire aussi ses variantes d'écriture courantes ; l'écoute de validation reste nécessaire. La
+      liste reste sur ce serveur et n'est écrite dans aucune cible. Un changement rejoue le tri des cibles à leur relance.</p>
+    <textarea id="termes" rows="6" spellcheck="false" style="width:100%;font-family:monospace" aria-label="Termes à bannir"></textarea>
+    <div class="ligne"><button id="termes-enregistrer" type="button">Enregistrer la liste</button>
+      <span id="termes-etat" class="note" role="status"></span></div>
     <div class="ligne"><label class="titre" for="format">Format des tronçons</label>
       <select id="format"><option value="source">comme le fichier d'origine (wav ou mp3)</option><option value="wav">wav</option><option value="mp3">mp3</option></select></div>
   </section>

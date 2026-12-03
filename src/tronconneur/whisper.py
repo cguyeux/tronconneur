@@ -31,6 +31,7 @@ HALLUCINATIONS = [
     "untertitel im auftrag des zdf", "untertitelung", "untertitel von",
     "sottotitoli creati dalla comunità amara.org", "sottotitoli a cura di",
     "subtítulos realizados por la comunidad de amara.org", "subtítulos por",
+    "legendas pela comunidade amara.org", "obrigado por assistir", "inscreva-se no canal", "legendado por",
     "napisy stworzone przez społeczność amara.org", "napisy wykonane przez",
     "субтитры сделал", "редактор субтитров", "субтитры создавал",
     "اشتركوا في القناة", "ترجمة نانسي قنقر",

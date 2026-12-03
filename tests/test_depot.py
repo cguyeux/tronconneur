@@ -101,6 +101,10 @@ def test_reglages(racine):
         for mauvais in ({"beam_size": "5"}, {"categories": "adresse"}, {"lid_par_troncon": 1}, {"seuil_confiance": True}):
             assert appeler("/api/reglages", json.dumps(mauvais).encode())[0] == 400
         assert appeler("/api/catalogue")[1]["reglages"] == r["reglages"]          # un refus ne change rien
+        code, r2 = appeler("/api/reglages", json.dumps({**corps, "duree_min_s": 5}).encode())          # P1.40
+        assert code == 200 and r2["reglages"]["duree_min_s"] == 5
+        assert appeler("/api/reglages", json.dumps({"duree_min_s": True}).encode())[0] == 400
+        assert appeler("/api/reglages", json.dumps({"duree_min_s": "3"}).encode())[0] == 400
         assert appeler("/api/reglages", b"{}", jeton="faux")[0] == 403
 
 
@@ -108,3 +112,41 @@ def test_chemin_reglages_conteneur(monkeypatch):
     monkeypatch.delenv("TRONCONNEUR_REGLAGES", raising=False)
     monkeypatch.setenv("TRONCONNEUR_CIBLE_DEFAUT", "/donnees/cible/passe-1")
     assert str(depot.chemin_reglages()) == "/donnees/cible/.reglages.json"
+
+
+def test_liste_de_termes_du_site(racine, tmp_path):
+    with serveur() as appeler:
+        assert appeler("/api/termes") == (200, {"texte": ""}) and depot.fichier_termes_actif() == ""
+        code, r = appeler("/api/termes", json.dumps({"texte": "# bâtiments\nBâtiment 40\n\nMeyrin  # commune\n"}).encode())
+        assert code == 200 and r["n"] == 2 and depot.fichier_termes_actif().endswith(".termes.txt")
+        assert appeler("/api/termes")[1]["texte"].startswith("# bâtiments")
+        avant = depot.lire_termes()
+        code, r = appeler("/api/termes", json.dumps({"texte": "Meyrin\nde\n"}).encode())     # terme trop court : refus ligne 2
+        assert code == 400 and "ligne 2" in r["erreur"] and depot.lire_termes() == avant
+        assert appeler("/api/termes", json.dumps({"texte": 3}).encode())[0] == 400
+        assert appeler("/api/termes", b'{"texte": ""}', jeton="faux")[0] == 403
+        appeler("/api/termes", json.dumps({"texte": "\n# rien\n"}).encode())
+        assert depot.fichier_termes_actif() == ""                                      # liste sans terme : aucune liste
+        assert "fichier_termes" not in appeler("/api/reglages", json.dumps({"fichier_termes": "/etc/passwd"}).encode())[1]["reglages"]
+
+
+def test_lancer_prend_la_liste_du_serveur_jamais_un_chemin_du_navigateur(racine, tmp_path, monkeypatch):
+    from tronconneur import serveur as srv
+    from tronconneur.pipeline import Config
+    vus = []
+
+    class Faux:
+        def __init__(self, cfg, etat):
+            vus.append(cfg.fichier_termes)
+
+        def executer(self):
+            return {}
+
+    monkeypatch.setattr(srv, "Pipeline", Faux)
+    monkeypatch.setattr(Config, "verifier", lambda self: None)
+    depot.enregistrer_termes("Meyrin\n")
+    for corps in ({}, {"fichier_termes": "/etc/passwd"}):
+        app = srv.Application("j")
+        app.lancer({"source": str(tmp_path), "cible": str(tmp_path / "c"), **corps})
+        app.fil.join(5)
+    assert vus == [depot.fichier_termes_actif()] * 2 and vus[0].endswith(".termes.txt")

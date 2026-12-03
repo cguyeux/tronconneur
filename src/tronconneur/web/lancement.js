@@ -81,6 +81,7 @@ function appliquerProfil() {
 
 async function init() {
   CAT = await api("/api/catalogue");
+  chargerTermes();
   $("version").textContent = `version ${CAT.version} · ${{ linux: "Linux", win32: "Windows", darwin: "macOS" }[CAT.plateforme] || CAT.plateforme}`;
   const gpu = CAT.modes.gpu;
   const radioGpu = document.querySelector("input[name=mode][value=gpu]");
@@ -148,6 +149,7 @@ $("enregistrer").addEventListener("click", async () => {
     const { source, cible, ...reglages } = config();
     if (!reglages.langues.length) throw new Error("Cocher au moins une langue.");
     if (!(reglages.seuil_confiance >= 0 && reglages.seuil_confiance <= 1)) throw new Error("La confiance minimale doit être un nombre entre 0 et 1.");
+    if (!(reglages.duree_min_s >= 0 && reglages.duree_min_s <= 30)) throw new Error("La durée minimale d'écoute doit être un nombre de secondes entre 0 et 30.");
     CAT.reglages = (await api("/api/reglages", reglages)).reglages;
     sauver(config());
     location.hash = "";
@@ -212,6 +214,18 @@ function preparerDepot() {
   ["dragover", "drop"].forEach((t) => window.addEventListener(t, (e) => e.preventDefault()));
 }
 
+// ---------- liste de termes à bannir du site (P1.38), réglée dans la vue administrateur ----------
+async function chargerTermes() {
+  try { $("termes").value = (await api("/api/termes")).texte; } catch (e) { $("termes-etat").textContent = e.message; }
+}
+$("termes-enregistrer").addEventListener("click", async () => {
+  const etat = $("termes-etat");
+  try {
+    const r = await api("/api/termes", { texte: $("termes").value });
+    etat.textContent = r.n ? `Liste enregistrée : ${r.n} terme${r.n > 1 ? "s" : ""}.` : "Liste vide : aucun terme n'est appliqué.";
+  } catch (e) { etat.textContent = `Refusée : ${e.message}`; }
+});
+
 function lienValidation(cible) { return `validation.html?t=${encodeURIComponent(JETON)}&cible=${encodeURIComponent(cible)}`; }
 
 function config() {
@@ -220,7 +234,7 @@ function config() {
     source: $("source").value.trim(), cible: $("cible").value.trim(), mode: mode(), decoupage: decoupage(),
     lid: $("lid").value, vad: $("vad").value, diarisation: $("diarisation").value, asr: $("asr").value,
     identifiants: $("identifiants").value, langues: coches("langues"), categories: coches("categories"),
-    lid_par_troncon: $("lid_par_troncon").checked, format: $("format").value, seuil_confiance: parseFloat($("seuil").value),
+    lid_par_troncon: $("lid_par_troncon").checked, format: $("format").value, seuil_confiance: parseFloat($("seuil").value), duree_min_s: parseFloat($("duree_min").value),
     beam_size: parseInt($("beam_size").value, 10), profil: $("profil").value,
   };
 }
@@ -241,6 +255,7 @@ function restaurer(c) {
   if (typeof c.lid_par_troncon === "boolean") $("lid_par_troncon").checked = c.lid_par_troncon;
   if (c.format) $("format").value = c.format;
   if (typeof c.seuil_confiance === "number") $("seuil").value = c.seuil_confiance;
+  if (typeof c.duree_min_s === "number") $("duree_min").value = c.duree_min_s;
   if (c.beam_size) $("beam_size").value = String(c.beam_size);
   if (c.profil !== undefined) $("profil").value = c.profil;
   remplirSelects();
@@ -259,6 +274,7 @@ $("go").addEventListener("click", async () => {
     if (!c.source || !c.cible) throw new Error("Choisir un répertoire source et un répertoire cible.");
     if (!c.langues.length) throw new Error("Cocher au moins une langue.");
     if (!(c.seuil_confiance >= 0 && c.seuil_confiance <= 1)) throw new Error("La confiance minimale doit être un nombre entre 0 et 1.");
+    if (!(c.duree_min_s >= 0 && c.duree_min_s <= 30)) throw new Error("La durée minimale d'écoute doit être un nombre de secondes entre 0 et 30.");
     await api("/api/lancer", c);
     sauver(c);
     afficherProgression();

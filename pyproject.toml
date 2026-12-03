@@ -1,6 +1,6 @@
 [project]
 name = "tronconneur"
-version = "0.3.0a7"
+version = "0.3.0a8"
 description = "Tronçonneur d'appels d'urgence : identification de langue, découpage, transcription, tri anonymisé et validation humaine, hors ligne"
 requires-python = ">=3.11,<3.14"
 # Exécution sans torch : CTranslate2 (Whisper), ONNX Runtime (Silero, GLiNER, XLM-R), sherpa-onnx (diarisation).

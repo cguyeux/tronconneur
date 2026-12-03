@@ -28,22 +28,26 @@ from pathlib import Path
 from . import __version__, audio, catalogue, langues as langues_mod
 from .catalogue import OPTIONS_PAR_ID, chemin_modele
 from .decoupage import decouper
-from .identifiants import CATEGORIES, CATEGORIES_OBLIGATOIRES, DEFAUT as CATEGORIES_DEFAUT, SEUIL_PAROLE, VERSION_DECISION, \
+from .identifiants import CATEGORIES, CATEGORIES_OBLIGATOIRES, DEFAUT as CATEGORIES_DEFAUT, DUREE_MIN_S, SEUIL_PAROLE, VERSION_DECISION, \
     Detecteur, classe_ecart, decider
 from .inventaire import inventorier
 from .sortie import (CLASSES_REPECHABLES, deplacer_troncon, dossier_troncon, ecrire_json, ecrire_readme, journaliser_validation,
                      lire_manifeste, localiser_troncon, maintenant, nom_troncon, repeche_acquis)
+from .termes import Termes
 from .vad import SileroVAD, probas_energie, probs_to_segments
 
 ETAPES = [("inventaire", "Inventaire des fichiers", 0.03), ("lid", "Identification de la langue", 0.10),
           ("decoupage", "Découpage en tronçons", 0.12), ("asr", "Transcription", 0.55),
           ("identifiants", "Détection des identifiants", 0.10), ("export", "Écriture des tronçons", 0.10)]
 
-CLES_DECISION = ("identifiants", "categories", "seuil_confiance", "seuil_parole")
+CLES_DECISION = ("identifiants", "categories", "seuil_confiance", "seuil_parole", "duree_min_s")
 MODELE_PAROLE = "silero-vad-v6"                # mesure de parole des tronçons (indépendante du VAD de découpage)
 # Hors de toute empreinte : la cible est le répertoire lui-même (le renommer ne doit pas empêcher la reprise), et le
 # nombre de fils ne change pas le résultat.
-CLES_HORS_EMPREINTE = ("cible", "threads")
+# `fichier_termes` (P1.38) y figure aussi : sa place est dans l'empreinte de DÉCISION, sous la forme de l'empreinte SHA-256 du
+# contenu (le chemin ne dit pas si la liste a changé), et seulement quand une liste est donnée, pour ne pas rejouer le tri
+# des cibles d'avant.
+CLES_HORS_EMPREINTE = ("cible", "threads", "fichier_termes")
 POINT_DE_REPRISE_ASR = 5                       # tronçons transcrits entre deux écritures du fichier partiel
 
 
@@ -64,15 +68,19 @@ class Config:
     format: str = "source"                       # source | wav | mp3
     seuil_confiance: float = 0.55
     seuil_parole: float = SEUIL_PAROLE           # sous ce maximum de parole Silero, le tronçon est écarté ; 0 = filtre coupé
+    duree_min_s: float = DUREE_MIN_S             # sous cette durée (s), le tronçon n'est pas retenu pour l'écoute ; 0 = filtre coupé
     min_s: float = 1.5
     max_s: float = 15.0
     beam_size: int = 5                           # faisceau de décodage Whisper : 5 = qualité, 1 = rapide
     threads: int = 0
+    fichier_termes: str = ""                     # liste de termes à bannir propre au site (P1.38) ; "" = aucune
 
     def __post_init__(self):
         # chemins absolus dès la construction : l'empreinte ne doit pas dépendre du répertoire courant du lancement
         self.source = str(Path(self.source).expanduser().resolve())
         self.cible = str(Path(self.cible).expanduser().resolve())
+        if self.fichier_termes:
+            self.fichier_termes = str(Path(self.fichier_termes).expanduser().resolve())
         # âge et date ne se décochent pas (P1.33) : ajoutés d'office, avant toute empreinte de décision
         if isinstance(self.categories, list) and any(c not in self.categories for c in CATEGORIES_OBLIGATOIRES):
             inconnues = [c for c in self.categories if c not in CATEGORIES]
@@ -105,10 +113,14 @@ class Config:
         if inconnues:
             raise ValueError(f"catégories d'identifiants inconnues : {inconnues}")
         self.categories = list(dict.fromkeys(self.categories))
+        if not isinstance(self.fichier_termes, str):
+            raise ValueError("fichier_termes : chemin attendu")
+        if self.fichier_termes:
+            self.termes()                      # fichier absent, illisible ou terme invalide : refus avant tout calcul
         if self.format not in ("source", "wav", "mp3"):
             raise ValueError(f"format inconnu : {self.format}")
         for nom, v, lo, hi in (("seuil_confiance", self.seuil_confiance, 0.0, 1.0),
-                               ("seuil_parole", self.seuil_parole, 0.0, 1.0), ("min_s", self.min_s, 0.2, 60.0),
+                               ("seuil_parole", self.seuil_parole, 0.0, 1.0), ("duree_min_s", self.duree_min_s, 0.0, 30.0), ("min_s", self.min_s, 0.2, 60.0),
                                ("max_s", self.max_s, 1.0, 120.0)):
             if isinstance(v, bool) or not isinstance(v, (int, float)) or v != v or not lo <= v <= hi:
                 raise ValueError(f"{nom} : nombre attendu entre {lo} et {hi}, reçu {v!r}")
@@ -135,8 +147,15 @@ class Config:
     def empreinte_lourde(self) -> dict:
         return {k: v for k, v in asdict(self).items() if k not in CLES_DECISION and k not in CLES_HORS_EMPREINTE}
 
+    def termes(self) -> Termes | None:
+        """Liste de termes du site, relue à chaque appel (le contenu du fichier fait foi, non son chemin)."""
+        return Termes.lire(self.fichier_termes) if self.fichier_termes else None
+
     def empreinte_decision(self) -> dict:
-        return {k: getattr(self, k) for k in CLES_DECISION} | {"version_decision": VERSION_DECISION}
+        d = {k: getattr(self, k) for k in CLES_DECISION} | {"version_decision": VERSION_DECISION}
+        if self.fichier_termes:
+            d["termes"] = self.termes().empreinte
+        return d
 
     @classmethod
     def depuis_manifeste(cls, cible: str | Path) -> "Config":
@@ -531,14 +550,16 @@ class Pipeline:
         for mid in o.modeles:
             dossiers["gliner" if mid.startswith("gliner") else "xlmr"] = chemin_modele(mid)
         det = Detecteur(dets, self.cfg.categories, dossiers, threads=_threads(self.cfg),
-                        providers=_ort_providers(self.cfg.mode))
+                        providers=_ort_providers(self.cfg.mode), termes=self.cfg.termes())
         for s in a_faire:
             self._verif_arret()
             self.etat.maj(fichier=s["relatif"])
             asr = self._lire(f"asr/{s['x']}.json")
             parole = self._parole_max(s, len(asr)) or [None] * len(asr)
+            trs = self._lire(f"decoupage/{s['x']}.json")["troncons"]
             verdicts = [decider(r, det.detecter(r["texte"]), seuil_confiance=self.cfg.seuil_confiance, parole_max=pm,
-                                seuil_parole=self.cfg.seuil_parole).dict() for r, pm in zip(asr, parole)]
+                                seuil_parole=self.cfg.seuil_parole, duree_s=t["end"] - t["start"],
+                                duree_min_s=self.cfg.duree_min_s).dict() for r, pm, t in zip(asr, parole, trs)]
             self._ecrire(f"identifiants/{s['x']}.json", verdicts)
             n_ok = sum(v["statut"] == "anonymise" for v in verdicts)
             self.etat.log(f"x={s['x']} : {n_ok}/{len(verdicts)} tronçons sans identifiant détecté")

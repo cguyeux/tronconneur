@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import os
 import sys
+from pathlib import Path
 
 from . import __version__, catalogue
 
@@ -61,7 +62,10 @@ def _run(a) -> int:
     cfg = Config(source=a.source, cible=a.cible, mode=pr.mode if pr else (a.mode or "portable"), decoupage=a.decoupage,
                  langues=a.langues.split(",") if a.langues else Config.__dataclass_fields__["langues"].default_factory(),
                  lid_par_troncon=a.lid_par_troncon, format=a.format, seuil_confiance=a.seuil_confiance,
-                 beam_size=a.beam_size if a.beam_size is not None else (pr.beam_size if pr else 5))
+                 beam_size=a.beam_size if a.beam_size is not None else (pr.beam_size if pr else 5),
+                 fichier_termes=a.termes)
+    if a.duree_min is not None:
+        cfg.duree_min_s = a.duree_min
     for etape in ("lid", "vad", "diarisation", "asr", "identifiants"):
         v = getattr(a, etape)
         if v:
@@ -75,6 +79,10 @@ def _run(a) -> int:
     if a.categories:
         cfg.categories = a.categories.split(",")
     return _executer(cfg, a.threads)
+
+
+TERMES_AIDE = ("fichier texte de termes à bannir propres au site (un par ligne, # pour un commentaire) : tout tronçon qui en "
+               "contient un, même déformé par la transcription, est écarté")
 
 
 def categories_masquees(categories) -> list[str]:
@@ -107,6 +115,12 @@ def _redecider(a) -> int:
               file=sys.stderr)
     if a.seuil_confiance is not None:
         cfg.seuil_confiance = a.seuil_confiance
+    if a.duree_min is not None:
+        cfg.duree_min_s = a.duree_min
+    if a.termes:
+        cfg.fichier_termes = str(Path(a.termes).expanduser().resolve())
+    elif a.sans_termes:
+        cfg.fichier_termes = ""
     return _executer(cfg, a.threads, redecision=True)
 
 
@@ -154,8 +168,10 @@ def main(argv=None) -> int:
     r.add_argument("--categories", default="", help="catégories d'identifiants séparées par des virgules")
     r.add_argument("--lid-par-troncon", action="store_true")
     r.add_argument("--format", choices=["source", "wav", "mp3"], default="source")
+    r.add_argument("--duree-min", type=float, default=None, help="durée minimale (s) d'un tronçon retenu pour l'écoute (défaut 3, 0 = tous)")
     r.add_argument("--seuil-confiance", type=float, default=0.55, help="confiance ASR minimale d'un tronçon anonymisé")
     r.add_argument("--beam-size", type=int, default=None, help="faisceau de décodage Whisper : 5 qualité (défaut), 1 rapide")
+    r.add_argument("--termes", default="", help=TERMES_AIDE)
     r.add_argument("--threads", type=int, default=0)
     c = sub.add_parser("consolider", help="refusionner les tronçons validés voisins en enregistrements plus longs (consolide/)")
     c.add_argument("cible")
@@ -169,6 +185,10 @@ def main(argv=None) -> int:
     d.add_argument("--defaut", action="store_true",
                    help="ajouter aux catégories du manifeste celles du défaut de l'outil qui y manquent (sans effet avec --categories)")
     d.add_argument("--seuil-confiance", type=float, default=None)
+    d.add_argument("--duree-min", type=float, default=None,
+                   help="durée minimale (s) d'écoute ; par défaut celle du manifeste, ou 3 pour une cible antérieure au filtre (0 = tous)")
+    d.add_argument("--termes", default="", help=TERMES_AIDE)
+    d.add_argument("--sans-termes", action="store_true", help="retirer la liste de termes enregistrée au manifeste de la cible")
     d.add_argument("--threads", type=int, default=0)
     a = ap.parse_args(argv)
     if a.cmd == "modeles":

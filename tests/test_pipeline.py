@@ -57,6 +57,7 @@ def sans_modeles(monkeypatch):
 
 
 def _cfg(source, cible, **kw):
+    kw.setdefault("duree_min_s", 0.0)       # les fixtures ont des tronçons courts ; le filtre de durée a son propre test
     return Config(source=str(source), cible=str(cible), lid="lid-whisper-small", asr="asr-whisper-small",
                   vad="vad-energie", identifiants="id-regles", **kw)
 
@@ -215,3 +216,14 @@ def test_repechage_survit_a_la_redecision(tmp_path, source, sans_modeles, monkey
     t11 = [t for t in man["troncons"] if t["nom"] == nom_troncon(1, 1)][0]
     assert t11["repeche"] and t11["validation"] == "valide" and len(t11["repechage"]) == 2
     assert _ou(cible, nom_troncon(1, 1)) == ["final/fr"]
+
+
+def test_redecider_duree_min(tmp_path, source, sans_modeles, monkeypatch):
+    """P1.42 : `redecider --duree-min 0` garde les tronçons courts ; sans l'option, la valeur du manifeste est conservée."""
+    from tronconneur import cli
+    cible = tmp_path / "cible"
+    _executer(monkeypatch, _cfg(source, cible, beam_size=1, duree_min_s=1.5), FauxWhisper(TEXTES))
+    vu = []
+    monkeypatch.setattr(cli, "_executer", lambda cfg, threads, redecision=False: vu.append(cfg.duree_min_s) or 0)
+    assert cli.main(["redecider", str(cible)]) == 0 and vu[-1] == 1.5
+    assert cli.main(["redecider", str(cible), "--duree-min", "0"]) == 0 and vu[-1] == 0.0

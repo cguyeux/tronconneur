@@ -22,6 +22,7 @@ import numpy as np
 
 from . import regles
 from .gliner_onnx import GlinerOnnx
+from .termes import Termes
 
 CATEGORIES = {
     "personne": "noms et prénoms",
@@ -53,8 +54,13 @@ SEUILS_GLINER_CATEGORIE = {"date": 0.15, "sensible": 0.15, "adresse": 0.15}
 # 3 = ordre canonique des étiquettes GLiNER dans le prompt (2026-10-16, P1.13) ;
 # 4 = « maladie » cochée par défaut et seuil GLiNER 0,15 pour date, sensible, adresse (2026-10-18, P1.4) ;
 # 5 = tronçon sans parole écarté (probabilité de parole maximale de Silero sous SEUIL_PAROLE, 2026-10-20, P1.4) ;
-# 6 = empans génériques ignorés (« phone », « address », comptage, « how old »…, 2026-11-18, P1.21).
-VERSION_DECISION = 6
+# 6 = empans génériques ignorés (« phone », « address », comptage, « how old »…, 2026-11-18, P1.21) ;
+# 7 = tronçon plus court que DUREE_MIN_S écarté de l'écoute (décision de CG du 2026-12-02, P1.39).
+VERSION_DECISION = 7
+# Durée minimale (s) d'un tronçon retenu pour l'écoute. Mesuré le 2026-11-27 (P1.39, 911 et SDIS 01, un écouteur) : 3 s retire
+# 16 à 20 % des tronçons pour 4 à 6 % de la durée, et aucune des 9 fuites entendues au SDIS 01 ne se trouve sous 3 s.
+# 0 = filtre coupé.
+DUREE_MIN_S = 3.0
 # Probabilité de parole MAXIMALE (Silero v6, 16 kHz) sous laquelle un tronçon est dit sans parole. Whisper y invente une
 # formule (« Thank you », « Merci », « We'll be right back ») que ni `no_speech_prob` ni le niveau sonore ne trahissent.
 # Mesuré sur la cible 911 (427 tronçons) : les 11 « Thank you » retenus ont un maximum de 0,03 à 0,30, tous les autres
@@ -274,10 +280,13 @@ def etiquettes_gliner(categories) -> dict[str, str]:
 
 
 class Detecteur:
+    termes: Termes | None = None
+
     def __init__(self, detecteurs: list[str], categories: list[str], dossiers: dict[str, Path], *,
                  seuil_gliner: float = 0.3, seuil_xlmr: float = 0.5, threads: int = 0, providers=None,
-                 seuils_categorie: dict[str, float] | None = None):
+                 seuils_categorie: dict[str, float] | None = None, termes: Termes | None = None):
         self.categories = set(categories)
+        self.termes = termes                      # liste de termes à bannir du site (P1.38), indépendante des catégories
         self.gliner = self.xlmr = None
         self.regles = "regles" in detecteurs
         self.seuil_gliner, self.seuil_xlmr = seuil_gliner, seuil_xlmr
@@ -297,6 +306,8 @@ class Detecteur:
             return out
         if self.regles:
             out += regles.detecter(texte, self.categories)
+        if self.termes:
+            out += self.termes.detecter(texte)
         if self.gliner and self.labels:
             bas = min([self.seuil_gliner] + [self.seuils_categorie.get(c, self.seuil_gliner) for c in self.labels.values()])
             for e in self.gliner.predire(texte, list(self.labels), bas):
@@ -327,7 +338,7 @@ def classe_ecart(motifs: list[str], entites: list[dict]) -> str | None:
     (déjà filtrés par les empans génériques et les « personne » non nominatifs)."""
     if not motifs:
         return None
-    if any(e["source"] == "regles" for e in entites):
+    if any(e["source"] in ("regles", "termes") for e in entites):
         return "C"
     if not entites:
         return "A"
@@ -337,7 +348,8 @@ def classe_ecart(motifs: list[str], entites: list[dict]) -> str | None:
 
 
 def decider(asr: dict, entites: list[regles.Detection], *, seuil_confiance: float = 0.55,
-            parole_max: float | None = None, seuil_parole: float = SEUIL_PAROLE) -> Verdict:
+            parole_max: float | None = None, seuil_parole: float = SEUIL_PAROLE,
+            duree_s: float | None = None, duree_min_s: float = DUREE_MIN_S) -> Verdict:
     """`parole_max` : probabilité de parole maximale du tronçon (Silero), `None` si elle n'a pas été mesurée (le filtre
     n'agit alors pas : une mesure absente ne prouve pas l'absence de parole)."""
     motifs = []
@@ -345,6 +357,8 @@ def decider(asr: dict, entites: list[regles.Detection], *, seuil_confiance: floa
         motifs.append(f"transcription:{asr['hallucination']}")
     if parole_max is not None and parole_max < seuil_parole:
         motifs.append("transcription:sans_parole")
+    if duree_s is not None and duree_s < duree_min_s:
+        motifs.append("troncon_trop_court")
     if asr.get("confiance", 0.0) < seuil_confiance:
         motifs.append("confiance_asr_basse")
     cats = sorted({e.categorie for e in entites})

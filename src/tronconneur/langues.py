@@ -3,10 +3,11 @@ from __future__ import annotations
 
 LANGUES = {
     "fr": "français", "en": "anglais", "de": "allemand", "es": "espagnol",
-    "pl": "polonais", "ru": "russe", "it": "italien", "ar": "arabe",
+    "pl": "polonais", "ru": "russe", "it": "italien", "ar": "arabe", "pt": "portugais",
 }
-# Les sept langues demandées le 2026-10-14, plus l'espagnol, classé « difficile à éviter » par la visio du même jour
-DEFAUT = ["fr", "en", "de", "es", "pl", "ru", "it", "ar"]
+# Les sept langues demandées le 2026-10-14, plus l'espagnol, classé « difficile à éviter » par la visio du même jour,
+# et le portugais ajouté le 2026-12-03 (partenaires de Bragance, décision de CG)
+DEFAUT = ["fr", "en", "de", "es", "pl", "ru", "it", "ar", "pt"]
 AUTRE = "autre"
 
 
