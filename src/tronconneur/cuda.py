@@ -12,6 +12,8 @@ import os
 import sys
 from pathlib import Path
 
+from .textes import Texte
+
 _FAIT = False
 
 
@@ -67,5 +69,5 @@ def bibliotheques_presentes() -> tuple[bool, str]:
         except OSError:
             manquants.append(n)
     if manquants:
-        return False, "bibliothèques CUDA absentes (" + ", ".join(manquants) + ") : installer le pack GPU"
-    return True, "cuBLAS 12 et cuDNN 9 chargés"
+        return False, Texte("srv.cuda.absentes", "bibliothèques CUDA absentes ({noms}) : installer le pack GPU", noms=", ".join(manquants))
+    return True, Texte("srv.cuda.ok", "cuBLAS 12 et cuDNN 9 chargés")

@@ -14,33 +14,45 @@ function audioUrl(t) {
   return `/audio?t=${encodeURIComponent(JETON)}&cible=${encodeURIComponent(DONNEES.cible)}&f=${encodeURIComponent(t.fichier)}`;
 }
 
+const cellule = (tag, contenu, attrs) => ecrire(el(tag, attrs), contenu);
+const montrerErreur = (e) => { ecrire($("erreur"), contenuErreur(e)); $("erreur").hidden = false; };
+const nomLangue = (code) => duServeur(ref(`langue.${code}`), DONNEES.langues[code] || code);
+const nomCategorie = (code) => duServeur(ref(`cat.${code}.nom`), code);
+const nomSource = (code) => duServeur(ref(`source.${code}`), code);
+// motif d'écart enregistré (« entite:personne », « confiance_asr_basse », « transcription:vide ») : sa forme affichée
+function nomEcart(code) {
+  const [famille, detail] = code.split(":");
+  if (famille === "entite") return ref("ecart.entite", { categorie: nomCategorie(detail) });
+  return duServeur(ref(`ecart.${code.replace(":", ".")}`), code);
+}
+
 async function charger() {
+  await I18N_PRET;
   DONNEES = await api(`/api/troncons?cible=${encodeURIComponent(CIBLE)}`);
   $("cible").textContent = DONNEES.cible;
-  $("dossier-final").textContent = "final/<langue>/";
   $("retour-lancement").href = `lancement.html?t=${encodeURIComponent(JETON)}`;
   const langues = [...new Set(DONNEES.troncons.filter((t) => t.statut === "anonymise").map((t) => t.langue))].sort();
   if (!ONGLET || (ONGLET !== ECARTES && !langues.includes(ONGLET))) ONGLET = langues[0] || ECARTES;
   const o = $("onglets");
   o.innerHTML = "";
   for (const l of langues) {
-    o.append(el("button", { class: ONGLET === l ? "actif" : "", "data-langue": l, onclick: () => { ONGLET = l; COURANT = 0; charger(); } },
-      libelleOnglet(l)));
+    o.append(cellule("button", libelleOnglet(l),
+      { class: ONGLET === l ? "actif" : "", "data-langue": l, onclick: () => { ONGLET = l; COURANT = 0; charger(); } }));
   }
   const nEc = DONNEES.troncons.filter((t) => t.statut !== "anonymise").length;
-  o.append(el("button", { class: ONGLET === ECARTES ? "actif" : "", onclick: () => { ONGLET = ECARTES; COURANT = 0; charger(); } },
-    `Écartés par l'outil (consultation) · ${nEc}`));
+  o.append(cellule("button", ref("ui.val.onglet_ecartes", { n: nEc }),
+    { class: ONGLET === ECARTES ? "actif" : "", onclick: () => { ONGLET = ECARTES; COURANT = 0; charger(); } }));
   compter();
   rendre();
 }
 
 function libelleOnglet(l) {
   const n = DONNEES.troncons.filter((t) => t.statut === "anonymise" && t.langue === l);
-  return `${DONNEES.langues[l] || l} (${l}) · ${n.filter((t) => !t.validation).length} à écouter / ${n.length}`;
+  return ref("ui.val.onglet", { langue: nomLangue(l), code: l, attente: n.filter((t) => !t.validation).length, total: n.length });
 }
 
 function compter() {
-  document.querySelectorAll("#onglets button[data-langue]").forEach((b) => { b.textContent = libelleOnglet(b.dataset.langue); });
+  document.querySelectorAll("#onglets button[data-langue]").forEach((b) => { ecrire(b, libelleOnglet(b.dataset.langue)); });
   const a = DONNEES.troncons.filter((t) => t.statut === "anonymise");
   const v = DONNEES.troncons.filter((t) => t.validation === "valide");           // retenus validés et écartés repêchés
   $("n-attente").textContent = a.filter((t) => !t.validation).length;
@@ -57,7 +69,7 @@ function rendre() {
   VISIBLES = DONNEES.troncons.filter((t) => ecartes ? t.statut !== "anonymise" : (t.statut === "anonymise" && t.langue === ONGLET))
     .filter((t) => ecartes || !$("seulement-attente").checked || !t.validation);
   if (!VISIBLES.length) {
-    liste.append(el("p", { class: "note" }, ecartes ? "Aucun tronçon écarté." : "Aucun tronçon à afficher dans cet onglet."));
+    liste.append(cellule("p", ref(ecartes ? "ui.val.aucun_ecarte" : "ui.val.aucun"), { class: "note" }));
     return;
   }
   COURANT = Math.min(COURANT, VISIBLES.length - 1);
@@ -68,34 +80,33 @@ function rendre() {
 function carte(t, i, lectureSeule) {
   const d = (t.fin - t.debut).toFixed(1);
   const tete = el("div", { class: "tete" },
-    el("span", {}, el("b", {}, t.nom), ` · ${d} s · source x=${t.x}, tronçon ${t.y}`, t.locuteur !== null ? ` · locuteur ${t.locuteur}` : "",
-      t.mixte ? ` · langue de l'appel : ${t.langue_appel}` : ""),
-    el("span", {}, `confiance de transcription ${Math.round(100 * t.confiance)} %`,
-      t.validation ? el("span", { class: "etiquette", style: "margin-left:8px" },
-        t.repeche ? "repêché (deux écoutes)" : t.validation === "valide" ? "validé" : "invalidé") : "",
-      t.controle ? el("span", { class: "etiquette", style: "margin-left:8px" },
-        t.controle === "sans_identifiant" ? "contrôlé : sans identifiant" : "contrôlé : avec identifiant") : ""));
+    el("span", {}, el("b", {}, t.nom), cellule("span", ref("ui.val.reperes", { duree: d, x: t.x, y: t.y })),
+      t.locuteur !== null ? cellule("span", ref("ui.val.locuteur", { n: t.locuteur })) : "",
+      t.mixte ? cellule("span", ref("ui.val.langue_appel", { code: t.langue_appel })) : ""),
+    el("span", {}, cellule("span", ref("ui.val.confiance", { pct: Math.round(100 * t.confiance) })),
+      t.validation ? cellule("span", ref(t.repeche ? "ui.val.repeche" : t.validation === "valide" ? "ui.val.valide" : "ui.val.invalide"),
+        { class: "etiquette", style: "margin-left:8px" }) : "",
+      t.controle ? cellule("span", ref(t.controle === "sans_identifiant" ? "ui.val.controle_sans" : "ui.val.controle_avec"),
+        { class: "etiquette", style: "margin-left:8px" }) : ""));
   const a = el("audio", { controls: true, preload: "none", src: audioUrl(t) });
   a.addEventListener("play", () => { document.querySelectorAll("audio").forEach((x) => { if (x !== a) x.pause(); }); COURANT = i; marquerCourant(false); });
   const actions = el("div", { class: "actions" }, a);
   if (!lectureSeule) {
     actions.append(
-      el("button", { class: "ok", onclick: () => decider(i, "valide") }, "Valide"),
-      el("button", { class: "ko", onclick: () => decider(i, "invalide") }, "Invalide"),
-      t.validation ? el("button", { onclick: () => decider(i, "annuler") }, "Annuler") : "");
+      cellule("button", ref("ui.val.bouton_valide"), { class: "ok", onclick: () => decider(i, "valide") }),
+      cellule("button", ref("ui.val.bouton_invalide"), { class: "ko", onclick: () => decider(i, "invalide") }),
+      t.validation ? cellule("button", ref("ui.val.annuler"), { onclick: () => decider(i, "annuler") }) : "");
   }
   if (!lectureSeule && t.validation === "invalide") {
     // Motif de l'invalidation (P1.22) : posé après la décision, qui reste instantanée ; sert aux comptes par type d'identifiant.
-    const choix = el("select", { class: "motif", title: "Pourquoi invalidé ?" },
-      el("option", { value: "" }, "motif de l'invalidation…"),
-      ...Object.entries(DONNEES.motifs_invalidation || {}).map(([k, v]) => el("option", { value: k }, v)));
+    const choix = listeMotifs("ui.val.pourquoi", "ui.val.motif_invalidation");
     choix.value = t.motif_invalidation || "";
     choix.addEventListener("change", async () => {
       try {
         await api("/api/motif", { cible: DONNEES.cible, nom: t.nom, motif: choix.value });
         t.motif_invalidation = choix.value;
         $("erreur").hidden = true;
-      } catch (e) { $("erreur").textContent = e.message; $("erreur").hidden = false; }
+      } catch (e) { montrerErreur(e); }
     });
     actions.append(choix);
   }
@@ -103,41 +114,50 @@ function carte(t, i, lectureSeule) {
     // Repêchage (P1.33) : tronçon écarté sans entité ou avec une seule entité « personne ». Il entre dans final/ quand deux
     // écouteurs DISTINCTS l'ont jugé sans identifiant ; un seul « avec identifiant » le maintient écarté. Réversible.
     actions.append(
-      el("button", { class: "ok", onclick: () => repecher(i, "sans_identifiant") }, "Sans identifiant"),
-      el("button", { class: "ko", onclick: () => repecher(i, "avec_identifiant") }, "Avec identifiant"),
-      (t.repechage || []).length ? el("button", { onclick: () => repecher(i, "annuler") }, "Retirer mon avis") : "");
+      cellule("button", ref("ui.val.sans_identifiant"), { class: "ok", onclick: () => repecher(i, "sans_identifiant") }),
+      cellule("button", ref("ui.val.avec_identifiant"), { class: "ko", onclick: () => repecher(i, "avec_identifiant") }),
+      (t.repechage || []).length ? cellule("button", ref("ui.val.retirer"), { onclick: () => repecher(i, "annuler") }) : "");
   } else if (lectureSeule && t.a_controler) {
     // Écoute de contrôle d'un tronçon ÉCARTÉ (P1.24) : journalisée, aucun fichier ne bouge, le tronçon reste écarté.
     actions.append(
-      el("button", { class: "ok", onclick: () => controler(i, "sans_identifiant") }, "Sans identifiant"),
-      el("button", { class: "ko", onclick: () => controler(i, "avec_identifiant") }, "Avec identifiant"),
-      t.controle ? el("button", { onclick: () => controler(i, "annuler") }, "Annuler") : "");
+      cellule("button", ref("ui.val.sans_identifiant"), { class: "ok", onclick: () => controler(i, "sans_identifiant") }),
+      cellule("button", ref("ui.val.avec_identifiant"), { class: "ko", onclick: () => controler(i, "avec_identifiant") }),
+      t.controle ? cellule("button", ref("ui.val.annuler"), { onclick: () => controler(i, "annuler") }) : "");
     if (t.controle === "avec_identifiant") {
-      const choix = el("select", { class: "motif", title: "Quel identifiant ?" },
-        el("option", { value: "" }, "motif…"),
-        ...Object.entries(DONNEES.motifs_invalidation || {}).map(([k, v]) => el("option", { value: k }, v)));
+      const choix = listeMotifs("ui.val.quel", "ui.val.motif");
       choix.value = t.motif_controle || "";
       choix.addEventListener("change", async () => {
         try {
           await api("/api/controle", { cible: DONNEES.cible, nom: t.nom, decision: "avec_identifiant", motif: choix.value });
           t.motif_controle = choix.value;
           $("erreur").hidden = true;
-        } catch (e) { $("erreur").textContent = e.message; $("erreur").hidden = false; }
+        } catch (e) { montrerErreur(e); }
       });
       actions.append(choix);
     }
   }
   if (lectureSeule && t.repechable) {
-    const avis = (t.repechage || []).map((x) => `${x.auteur} : ${x.decision === "sans_identifiant" ? "sans identifiant" : "avec identifiant"}`);
-    actions.append(el("span", { class: "note" }, avis.length ? `Avis : ${avis.join(" ; ")}` : "Aucun avis : deux écouteurs distincts sont nécessaires."));
+    const avis = (t.repechage || []).map((x) => ref(x.decision === "sans_identifiant" ? "ui.val.avis_sans" : "ui.val.avis_avec",
+      { auteur: x.auteur }));
+    actions.append(cellule("span", avis.length ? ref("ui.val.avis", { avis: { liste: avis, sep: " ; " } }) : ref("ui.val.aucun_avis"),
+      { class: "note" }));
   }
-  const enfants = [tete, el("div", { class: "texte" }, t.texte || "(transcription vide)"), actions];
+  const enfants = [tete, cellule("div", t.texte || ref("ui.val.vide"), { class: "texte" }), actions];
   if (lectureSeule) {
-    const motifs = (t.motifs || []).join(", ");
-    const ents = (t.entites || []).map((e) => `${e.categorie} « ${e.texte} » (${e.source})`).join(" ; ");
-    enfants.push(el("p", { class: "note" }, `Motif : ${motifs}${ents ? " — " + ents : ""} · langue ${t.langue}`));
+    const motifs = { liste: (t.motifs || []).map(nomEcart), sep: ", " };
+    const ents = (t.entites || []).map((e) => ref("ui.val.entite",
+      { categorie: nomCategorie(e.categorie), texte: e.texte, source: nomSource(e.source) }));
+    enfants.push(cellule("p", ref(ents.length ? "ui.val.motif_entites" : "ui.val.motif_seul",
+      { motifs, entites: { liste: ents, sep: " ; " }, code: t.langue }), { class: "note" }));
   }
   return el("div", { class: `troncon ${t.validation || ""}`, id: `c-${i}` }, ...enfants);
+}
+
+// liste des motifs d'invalidation : la valeur reste la clé enregistrée, seul le libellé est traduit
+function listeMotifs(cleTitre, cleVide) {
+  return titrer(el("select", { class: "motif" }, cellule("option", ref(cleVide), { value: "" }),
+    ...Object.entries(DONNEES.motifs_invalidation || {}).map(([k, v]) =>
+      cellule("option", duServeur(ref(`motif.${k}`), v), { value: k }))), cleTitre);
 }
 
 function marquerCourant(defiler = true) {
@@ -160,10 +180,7 @@ async function decider(i, decision) {
     compter();
     if (decision !== "annuler") suivant(true);
     else { COURANT = i; marquerCourant(); }
-  } catch (e) {
-    $("erreur").textContent = e.message;
-    $("erreur").hidden = false;
-  }
+  } catch (e) { montrerErreur(e); }
 }
 
 async function controler(i, decision) {
@@ -176,7 +193,7 @@ async function controler(i, decision) {
     t.motif_controle = r.motif || "";
     $(`c-${i}`).replaceWith(carte(t, i, true));
     if (decision !== "annuler") suivant(true); else { COURANT = i; marquerCourant(); }
-  } catch (e) { $("erreur").textContent = e.message; $("erreur").hidden = false; }
+  } catch (e) { montrerErreur(e); }
 }
 
 async function repecher(i, decision) {
@@ -184,7 +201,7 @@ async function repecher(i, decision) {
   if (!t || !t.repechable) return;
   $("erreur").hidden = true;
   if (!ECOUTEUR()) {
-    $("erreur").textContent = "Indiquez votre nom en haut de la page : le repêchage exige deux écouteurs distincts.";
+    ecrire($("erreur"), ref("ui.val.nom_requis"));
     $("erreur").hidden = false;
     return;
   }
@@ -197,7 +214,7 @@ async function repecher(i, decision) {
     $(`c-${i}`).replaceWith(carte(t, i, true));
     compter();
     if (decision !== "annuler") suivant(true); else { COURANT = i; marquerCourant(); }
-  } catch (e) { $("erreur").textContent = e.message; $("erreur").hidden = false; }
+  } catch (e) { montrerErreur(e); }
 }
 
 function audioCourant() { const c = $(`c-${COURANT}`); return c ? c.querySelector("audio") : null; }
@@ -232,16 +249,15 @@ document.addEventListener("keydown", (e) => {
 $("consolider").addEventListener("click", async () => {
   const b = $("consolider"), e = $("consolide-etat");
   b.disabled = true;
-  e.textContent = "Consolidation en cours (chargement des modèles, une à deux minutes)…";
+  ecrire(e, ref("ui.val.conso_en_cours"));
   try {
     const r = await api("/api/consolider", { cible: DONNEES.cible });
-    e.textContent = `${r.n_troncons_valides} tronçons validés regroupés en ${r.n_enregistrements} enregistrements ` +
-      `(${r.n_fusionnes} fusionnés ; refusés : ${r.refus.ecart_parole} écarts avec parole, ${r.refus.frontiere_entite} jointures révélant un identifiant). ` +
-      `Résultat dans ${r.dossier}`;
-  } catch (err) { e.textContent = "Échec : " + err.message; }
+    ecrire(e, ref("ui.val.conso_bilan", { n: r.n_troncons_valides, k: r.n_enregistrements, fusionnes: r.n_fusionnes,
+      parole: r.refus.ecart_parole, jointures: r.refus.frontiere_entite, dossier: r.dossier }));
+  } catch (err) { ecrire(e, ref("ui.val.conso_echec", { erreur: contenuErreur(err) })); }
   b.disabled = false;
 });
 $("seulement-attente").addEventListener("change", () => { COURANT = 0; rendre(); });
 
-if (!CIBLE) { $("erreur").textContent = "Aucune cible indiquée dans l'adresse."; $("erreur").hidden = false; }
-else charger().catch((e) => { $("erreur").textContent = e.message; $("erreur").hidden = false; });
+if (!CIBLE) I18N_PRET.then(() => { ecrire($("erreur"), ref("ui.val.sans_cible")); $("erreur").hidden = false; });
+else charger().catch(montrerErreur);

@@ -13,15 +13,16 @@ function remplirSelects() {
     const s = $(e), avant = s.value;
     s.innerHTML = "";
     for (const o of CAT.etapes[e][m]) {
-      const op = el("option", { value: o.id, disabled: !o.dispo }, `${o.rang}. ${o.libelle}${o.dispo ? "" : " (non installé)"}`);
-      s.append(op);
+      s.append(ecrire(el("option", { value: o.id, disabled: !o.dispo }),
+        ref(o.dispo ? "ui.option" : "ui.option_absente", { rang: o.rang, libelle: libelleOption(e, m, o.id) })));
     }
     const ids = CAT.etapes[e][m].filter((o) => o.dispo).map((o) => o.id);
     s.value = ids.includes(avant) ? avant : (CAT.defauts[m][e] || "");
     const choisi = CAT.etapes[e][m].find((o) => o.id === s.value);
-    if (choisi && choisi.note) notes.push(`${choisi.libelle} : ${choisi.note}`);
+    if (choisi && choisi.note) notes.push(ref("ui.note_option",
+      { libelle: libelleOption(e, m, choisi.id), note: duServeur(ref(`opt.${choisi.id}.note`), choisi.note) }));
   }
-  $("notes-options").textContent = notes.join(" · ");
+  ecrire($("notes-options"), ref("_joint", { parties: { liste: notes, sep: " · " } }));
   const d = decoupage();
   $("ligne-vad").hidden = d === "diarisation";
   $("ligne-diarisation").hidden = d === "vad";
@@ -32,42 +33,57 @@ let appliquantProfil = false;
 function remplirProfils() {
   const sel = $("profil");
   sel.innerHTML = "";
-  sel.append(el("option", { value: "" }, "Choix libre (réglages ci-dessous)"));
+  sel.append(ecrire(el("option", { value: "" }), ref("ui.profil.libre")));
   for (const p of CAT.profils) {
-    sel.append(el("option", { value: p.id, disabled: !p.dispo }, `${p.libelle}${p.dispo ? "" : " (indisponible)"}`));
+    sel.append(ecrire(el("option", { value: p.id, disabled: !p.dispo }),
+      p.dispo ? champProfil(p, "libelle") : ref("ui.profil.indisponible", { libelle: champProfil(p, "libelle") })));
   }
-  $("info-profil").textContent = texteMachine();
+  ecrireInfoProfil();
   remplirTableProfils();
 }
 
 function libelleOption(etape, mode, id) {
   const o = (CAT.etapes[etape][mode] || []).find((x) => x.id === id);
-  return o ? o.libelle : id;
+  return o ? duServeur(ref(`opt.${id}.libelle`), o.libelle) : id;
 }
+
+// libellé, matériel ou note d'un profil
+const champProfil = (p, champ) => duServeur(ref(`profil.${p.id}.${champ}`), p[champ]);
+const cellule = (tag, contenu) => ecrire(el(tag), contenu);
 
 function remplirTableProfils() {
   const t = $("table-profils");
   t.innerHTML = "";
-  t.append(el("tr", {}, el("th", {}, "Profil"), el("th", {}, "Pour quelle machine"), el("th", {}, "Transcription"),
-    el("th", {}, "Décodage"), el("th", {}, "État")));
+  t.append(el("tr", {}, ...["ui.table.profil", "ui.table.machine", "ui.table.transcription", "ui.table.decodage",
+    "ui.table.etat"].map((cle) => cellule("th", ref(cle)))));
   for (const p of CAT.profils) {
     const r = p.reglages, conseille = p.id === CAT.profil_conseille;
     t.append(el("tr", { class: [conseille ? "conseille" : "", p.dispo ? "" : "indispo"].join(" ").trim() },
-      el("td", {}, p.libelle), el("td", {}, p.materiel), el("td", {}, libelleOption("asr", r.mode, r.asr)),
-      el("td", {}, r.beam_size > 1 ? `faisceau de ${r.beam_size}` : "une hypothèse"),
-      el("td", {}, p.dispo ? (conseille ? "conseillé" : "disponible") : `indisponible : ${p.motif}`)));
+      cellule("td", champProfil(p, "libelle")), cellule("td", champProfil(p, "materiel")),
+      cellule("td", libelleOption("asr", r.mode, r.asr)),
+      cellule("td", r.beam_size > 1 ? ref("ui.table.faisceau", { n: r.beam_size }) : ref("ui.table.une_hypothese")),
+      cellule("td", p.dispo ? ref(conseille ? "ui.table.conseille" : "ui.table.disponible")
+        : ref("ui.table.indisponible", { motif: duServeur(p.motif_i18n, p.motif) }))));
   }
 }
 
 function texteMachine() {
   const m = CAT.materiel;
-  return `Machine détectée : ${m.coeurs || "?"} cœurs, ${m.ram_go ? Math.round(m.ram_go) : "?"} Go de mémoire, `
-    + `${m.vram_go ? `GPU de ${Math.round(m.vram_go)} Go` : "pas de GPU"}. Profil conseillé : ${CAT.profils.find((p) => p.id === CAT.profil_conseille).libelle}.`;
+  return ref("ui.machine", { coeurs: m.coeurs || "?", ram: m.ram_go ? Math.round(m.ram_go) : "?",
+    gpu: m.vram_go ? ref("ui.machine.gpu", { go: Math.round(m.vram_go) }) : ref("ui.machine.sans_gpu"),
+    profil: champProfil(CAT.profils.find((p) => p.id === CAT.profil_conseille), "libelle") });
+}
+
+// ligne « machine détectée », suivie du détail du profil appliqué
+function ecrireInfoProfil(p) {
+  const detail = p ? [el("br"), cellule("b", champProfil(p, "libelle")), cellule("span",
+    ref("ui.profil.detail", { materiel: champProfil(p, "materiel"), note: champProfil(p, "note") }))] : [];
+  $("info-profil").replaceChildren(cellule("span", texteMachine()), ...detail);
 }
 
 function appliquerProfil() {
   const p = CAT.profils.find((x) => x.id === $("profil").value);
-  $("info-profil").textContent = texteMachine();
+  ecrireInfoProfil();
   if (!p) return;
   appliquantProfil = true;
   document.querySelector(`input[name=mode][value=${p.reglages.mode}]`).checked = true;
@@ -76,27 +92,33 @@ function appliquerProfil() {
   $("beam_size").value = String(p.reglages.beam_size);
   remplirSelects();
   appliquantProfil = false;
-  $("info-profil").append(el("br"), el("b", {}, `${p.libelle}`), ` (${p.materiel}) : ${p.note}`);
+  ecrireInfoProfil(p);
 }
 
 async function init() {
+  await I18N_PRET;
   CAT = await api("/api/catalogue");
   chargerTermes();
-  $("version").textContent = `version ${CAT.version} · ${{ linux: "Linux", win32: "Windows", darwin: "macOS" }[CAT.plateforme] || CAT.plateforme}`;
+  ecrire($("version"), ref("ui.version",
+    { version: CAT.version, systeme: { linux: "Linux", win32: "Windows", darwin: "macOS" }[CAT.plateforme] || CAT.plateforme }));
   const gpu = CAT.modes.gpu;
   const radioGpu = document.querySelector("input[name=mode][value=gpu]");
   radioGpu.disabled = !gpu.dispo;
-  $("info-gpu").textContent = gpu.dispo ? `GPU détecté : ${gpu.motif}.` : `Mode GPU indisponible : ${gpu.motif}.`;
+  ecrire($("info-gpu"), ref(gpu.dispo ? "ui.gpu.detecte" : "ui.gpu.indisponible", { motif: duServeur(gpu.motif_i18n, gpu.motif) }));
   for (const [code, nom] of Object.entries(CAT.langues)) {
-    $("langues").append(el("label", {}, el("input", { type: "checkbox", value: code, checked: CAT.langues_defaut.includes(code) }), `${nom} (${code})`));
+    $("langues").append(el("label", {}, el("input", { type: "checkbox", value: code, checked: CAT.langues_defaut.includes(code) }),
+      cellule("span", ref("ui.langue_code", { langue: duServeur(ref(`langue.${code}`), nom), code }))));
   }
   const OBLIG = CAT.categories_obligatoires || [];
   for (const [code, desc] of Object.entries(CAT.categories)) {
     // âge et date ne se décochent pas (P1.33) : un âge ou une date de naissance identifie dans un petit village
     const obl = OBLIG.includes(code);
-    $("categories").append(el("label", { title: obl ? "Toujours cochée : un âge ou une date de naissance permet de reconnaître une personne." : "" },
+    const description = duServeur(ref(`cat.${code}.desc`), desc);
+    const etiquette = el("label", {},
       el("input", { type: "checkbox", value: code, checked: obl || CAT.categories_defaut.includes(code), disabled: obl }),
-      el("span", {}, code, el("small", {}, obl ? `${desc} (obligatoire)` : desc))));
+      el("span", {}, cellule("span", duServeur(ref(`cat.${code}.nom`), code)),
+        cellule("small", obl ? ref("ui.cat.obligatoire", { description }) : description)));
+    $("categories").append(obl ? titrer(etiquette, "ui.cat.obligatoire_titre") : etiquette);
   }
   document.querySelectorAll("input[name=mode], input[name=decoupage]").forEach((r) => r.addEventListener("change", remplirSelects));
   ETAPES.forEach((e) => $(e).addEventListener("change", remplirSelects));
@@ -139,23 +161,29 @@ function afficherVue() {
 function resumer() {
   const c = config();
   const p = CAT.profils.find((x) => x.id === c.profil);
-  $("resume-reglages").textContent = `Réglages en cours : ${p ? p.libelle : "choix libre"} · langues : ${c.langues.join(", ")}`
-    + ` · ${c.categories.length} catégories d'identifiants écartées.`;
+  ecrire($("resume-reglages"), ref("ui.resume", { profil: p ? champProfil(p, "libelle") : ref("ui.resume.libre"),
+    langues: c.langues.join(", "), n: c.categories.length }));
 }
 
 $("enregistrer").addEventListener("click", async () => {
   $("erreur").hidden = true;
   try {
     const { source, cible, ...reglages } = config();
-    if (!reglages.langues.length) throw new Error("Cocher au moins une langue.");
-    if (!(reglages.seuil_confiance >= 0 && reglages.seuil_confiance <= 1)) throw new Error("La confiance minimale doit être un nombre entre 0 et 1.");
-    if (!(reglages.duree_min_s >= 0 && reglages.duree_min_s <= 30)) throw new Error("La durée minimale d'écoute doit être un nombre de secondes entre 0 et 30.");
+    verifier(reglages);
     CAT.reglages = (await api("/api/reglages", reglages)).reglages;
     sauver(config());
     location.hash = "";
-  } catch (e) { $("erreur").textContent = e.message; $("erreur").hidden = false; }
+  } catch (e) { montrerErreur(e); }
 });
 $("annuler-reglages").addEventListener("click", () => { location.hash = ""; location.reload(); });
+
+function montrerErreur(e) { ecrire($("erreur"), contenuErreur(e)); $("erreur").hidden = false; }
+
+function verifier(c) {
+  if (!c.langues.length) throw erreurUI("ui.err.langue");
+  if (!(c.seuil_confiance >= 0 && c.seuil_confiance <= 1)) throw erreurUI("ui.err.seuil");
+  if (!(c.duree_min_s >= 0 && c.duree_min_s <= 30)) throw erreurUI("ui.err.duree");
+}
 
 // ---------- dépôt d'enregistrements ----------
 function nomDeLot() {
@@ -170,35 +198,37 @@ async function deposer(fichiers) {
   $("lot").value = lot;
   depotEnCours = true;
   $("go").disabled = true;
-  $("fichiers").disabled = true;
+  $("fichiers").disabled = $("choisir-fichiers").disabled = true;
   $("depot-erreur").hidden = true;
   const refus = [];
   let n = 0, dossier = null;
   for (const [i, f] of fichiers.entries()) {
-    $("depot-etat").textContent = `Envoi de ${i + 1} / ${fichiers.length} : ${f.name}`;
+    ecrire($("depot-etat"), ref("ui.depot.envoi", { i: i + 1, n: fichiers.length, fichier: f.name }));
     const ext = f.name.slice(f.name.lastIndexOf(".")).toLowerCase();
-    if (!CAT.extensions.includes(ext)) { refus.push(`${f.name} : format non reconnu`); continue; }
+    if (!CAT.extensions.includes(ext)) { refus.push(ref("ui.depot.refus_format", { fichier: f.name })); continue; }
     try {
       const r = await fetch(`/api/deposer?lot=${encodeURIComponent(lot)}&nom=${encodeURIComponent(f.name)}`,
         { method: "POST", headers: { "X-Jeton": JETON, "Content-Type": "application/octet-stream" }, body: f });
-      const d = await r.json().catch(() => ({ erreur: `réponse illisible (${r.status})` }));
-      if (!r.ok) throw new Error(d.erreur || `erreur ${r.status}`);
-      dossier = d.dossier;
+      dossier = (await reponse(r)).dossier;
       n++;
-    } catch (e) { refus.push(`${f.name} : ${e.message}`); }
+    } catch (e) { refus.push(ref("ui.depot.refus", { fichier: f.name, erreur: contenuErreur(e) })); }
   }
   depotEnCours = false;
   $("go").disabled = false;
-  $("fichiers").disabled = false;
+  $("fichiers").disabled = $("choisir-fichiers").disabled = false;
   $("fichiers").value = "";
-  $("depot-etat").textContent = `${n} fichier(s) déposé(s) dans le lot « ${lot} ».`;
+  const bilan = ref("ui.depot.bilan", { n, lot });
+  ecrire($("depot-etat"), bilan);
   if (dossier) {
     $("source").value = dossier;
-    $("info-source").textContent = $("depot-etat").textContent;
+    ecrire($("info-source"), bilan);
     const defaut = (CAT.dossiers_defaut || {}).cible;              // une cible par lot
     if (defaut) $("cible").value = defaut.replace(/[^/]*$/, "") + lot;
   }
-  if (refus.length) { $("depot-erreur").textContent = refus.join("\n"); $("depot-erreur").hidden = false; }
+  if (refus.length) {
+    ecrire($("depot-erreur"), ref("_joint", { parties: { liste: refus, sep: "\n" } }));
+    $("depot-erreur").hidden = false;
+  }
 }
 
 function preparerDepot() {
@@ -206,6 +236,7 @@ function preparerDepot() {
   $("lot").value = nomDeLot();
   $("fichiers").setAttribute("accept", CAT.extensions.join(","));
   $("fichiers").addEventListener("change", () => deposer([...$("fichiers").files]));
+  $("choisir-fichiers").addEventListener("click", () => $("fichiers").click());
   const z = $("zone-depot");
   z.addEventListener("dragover", (e) => { e.preventDefault(); z.classList.add("survol"); });
   z.addEventListener("dragleave", () => z.classList.remove("survol"));
@@ -216,14 +247,14 @@ function preparerDepot() {
 
 // ---------- liste de termes à bannir du site (P1.38), réglée dans la vue administrateur ----------
 async function chargerTermes() {
-  try { $("termes").value = (await api("/api/termes")).texte; } catch (e) { $("termes-etat").textContent = e.message; }
+  try { $("termes").value = (await api("/api/termes")).texte; } catch (e) { ecrire($("termes-etat"), contenuErreur(e)); }
 }
 $("termes-enregistrer").addEventListener("click", async () => {
   const etat = $("termes-etat");
   try {
     const r = await api("/api/termes", { texte: $("termes").value });
-    etat.textContent = r.n ? `Liste enregistrée : ${r.n} terme${r.n > 1 ? "s" : ""}.` : "Liste vide : aucun terme n'est appliqué.";
-  } catch (e) { etat.textContent = `Refusée : ${e.message}`; }
+    ecrire(etat, r.n ? ref(r.n > 1 ? "ui.termes.enregistres" : "ui.termes.enregistre", { n: r.n }) : ref("ui.termes.vide"));
+  } catch (e) { ecrire(etat, ref("ui.termes.refus", { erreur: contenuErreur(e) })); }
 });
 
 function lienValidation(cible) { return `validation.html?t=${encodeURIComponent(JETON)}&cible=${encodeURIComponent(cible)}`; }
@@ -271,21 +302,18 @@ $("go").addEventListener("click", async () => {
   $("erreur").hidden = true;
   try {
     const c = config();
-    if (!c.source || !c.cible) throw new Error("Choisir un répertoire source et un répertoire cible.");
-    if (!c.langues.length) throw new Error("Cocher au moins une langue.");
-    if (!(c.seuil_confiance >= 0 && c.seuil_confiance <= 1)) throw new Error("La confiance minimale doit être un nombre entre 0 et 1.");
-    if (!(c.duree_min_s >= 0 && c.duree_min_s <= 30)) throw new Error("La durée minimale d'écoute doit être un nombre de secondes entre 0 et 30.");
+    if (!c.source || !c.cible) throw erreurUI("ui.err.dossiers");
+    verifier(c);
     await api("/api/lancer", c);
     sauver(c);
     afficherProgression();
     suivre();
-  } catch (e) {
-    $("erreur").textContent = e.message;
-    $("erreur").hidden = false;
-  }
+  } catch (e) { montrerErreur(e); }
 });
 
 function afficherProgression() {
+  dernierEtat = null;
+  ecrire($("p-titre"), ref("ui.prog.en_cours"));
   $("formulaire").hidden = true;
   $("progression").hidden = false;
   $("retour").hidden = true;
@@ -294,35 +322,47 @@ function afficherProgression() {
   $("p-erreur").hidden = true;
 }
 
-let minuterie = null;
+let minuterie = null, dernierEtat = null;
+
+function rendreEtat(s) {
+  dernierEtat = s;
+  $("p-etape").textContent = `${s.etape} / ${s.n_etapes}`;
+  $("p-global").textContent = `${Math.floor(s.pct_global)} %`;
+  $("p-barre").style.width = `${s.pct_global}%`;
+  $("p-barre-etape").style.width = `${s.pct_etape}%`;
+  ecrire($("p-etape-libelle"), s.etape_cle ? duServeur(ref(`etape.${s.etape_cle}`), s.etape_libelle) : s.etape_libelle);
+  $("p-fichier").textContent = s.fichier ? `— ${s.fichier}` : "";
+  $("p-ecoule").textContent = duree(s.ecoule_s);
+  $("p-restant").textContent = s.restant_s === null ? "–" : duree(s.restant_s);
+  const j = $("p-journal");
+  const enBas = j.scrollTop + j.clientHeight >= j.scrollHeight - 5;
+  j.textContent = s.journal.map((ligne, i) => {
+    const [heure, r] = (s.journal_i18n || [])[i] || [];
+    return r && connu(r.cle) ? `${heure} ${valeur(r)}` : ligne;
+  }).join("\n");
+  if (enBas) j.scrollTop = j.scrollHeight;
+  if (s.statut === "termine") ecrire($("p-titre"), ref("ui.prog.termine"));
+  else if (s.statut === "erreur" || s.statut === "arrete") {
+    ecrire($("p-titre"), ref(s.statut === "erreur" ? "ui.prog.erreur" : "ui.prog.arrete"));
+    if (s.erreur) { ecrire($("p-erreur"), duServeur(s.erreur_i18n, s.erreur)); $("p-erreur").hidden = false; }
+  }
+}
+AU_CHANGEMENT.push(() => { if (dernierEtat) rendreEtat(dernierEtat); });
+
 function suivre() {
   clearInterval(minuterie);
   const tic = async () => {
     let s;
     try { s = await api("/api/etat"); } catch (e) { return; }
-    $("p-etape").textContent = `${s.etape} / ${s.n_etapes}`;
-    $("p-global").textContent = `${Math.floor(s.pct_global)} %`;
-    $("p-barre").style.width = `${s.pct_global}%`;
-    $("p-barre-etape").style.width = `${s.pct_etape}%`;
-    $("p-etape-libelle").textContent = s.etape_libelle;
-    $("p-fichier").textContent = s.fichier ? `— ${s.fichier}` : "";
-    $("p-ecoule").textContent = duree(s.ecoule_s);
-    $("p-restant").textContent = s.restant_s === null ? "–" : duree(s.restant_s);
-    const j = $("p-journal");
-    const enBas = j.scrollTop + j.clientHeight >= j.scrollHeight - 5;
-    j.textContent = s.journal.join("\n");
-    if (enBas) j.scrollTop = j.scrollHeight;
+    rendreEtat(s);
     if (s.statut === "termine") {
       clearInterval(minuterie);
-      $("p-titre").textContent = "Traitement terminé";
       $("arreter").hidden = true;
       $("ouvrir-validation").hidden = false;
       $("ouvrir-validation").onclick = () => { location.href = lienValidation(s.cible); };
       setTimeout(() => { location.href = lienValidation(s.cible); }, 1500);   // la page de validation s'ouvre d'elle-même
     } else if (s.statut === "erreur" || s.statut === "arrete") {
       clearInterval(minuterie);
-      $("p-titre").textContent = s.statut === "erreur" ? "Traitement interrompu par une erreur" : "Traitement arrêté";
-      if (s.erreur) { $("p-erreur").textContent = s.erreur; $("p-erreur").hidden = false; }
       $("arreter").hidden = true;
       $("retour").hidden = false;
     }
@@ -335,10 +375,10 @@ $("arreter").addEventListener("click", () => api("/api/arreter", {}));
 $("retour").addEventListener("click", () => { $("progression").hidden = true; $("formulaire").hidden = false; });
 
 // ---------- explorateur de dossiers ----------
-let exCible = null, exChemin = null;
+let exCible = null, exChemin = null, exBilan = "";
 document.querySelectorAll("[data-parcourir]").forEach((b) => b.addEventListener("click", () => {
   exCible = b.dataset.parcourir;
-  $("ex-titre").textContent = exCible === "source" ? "Répertoire des appels à traiter" : "Répertoire des résultats";
+  ecrire($("ex-titre"), ref(exCible === "source" ? "ui.ex.source" : "ui.ex.cible"));
   ouvrirDossier($(exCible).value.trim() || "");
   $("explorateur").showModal();
 }));
@@ -346,28 +386,30 @@ document.querySelectorAll("[data-parcourir]").forEach((b) => b.addEventListener(
 async function ouvrirDossier(chemin) {
   let d;
   try { d = await api(`/api/ls?chemin=${encodeURIComponent(chemin)}`); }
-  catch (e) { d = await api("/api/ls?chemin="); d.erreur = e.message; }
+  catch (e) { d = await api("/api/ls?chemin="); d.erreur = contenuErreur(e); }
   $("ex-racines").innerHTML = "";
-  for (const r of d.racines) $("ex-racines").append(el("button", { onclick: () => ouvrirDossier(r.chemin) }, r.nom));
+  for (const r of d.racines) $("ex-racines").append(ecrire(el("button", { onclick: () => ouvrirDossier(r.chemin) }),
+    duServeur(r.i18n, r.nom)));
   const liste = $("ex-liste");
   liste.innerHTML = "";
-  if (d.erreur) liste.append(el("div", { class: "erreur" }, d.erreur));
+  if (d.erreur) liste.append(ecrire(el("div", { class: "erreur" }), d.erreur));
   exChemin = d.chemin || null;
-  $("ex-chemin").textContent = exChemin || "choisir un point de départ";
-  $("ex-audio").textContent = exChemin ? `${d.n_audio} fichier(s) audio ici${d.existe_manifeste ? " · contient déjà un traitement" : ""}` : "";
+  ecrire($("ex-chemin"), exChemin || ref("ui.ex.depart"));
+  exBilan = exChemin ? ref(d.existe_manifeste ? "ui.ex.audio_traite" : "ui.ex.audio", { n: d.n_audio }) : "";
+  ecrire($("ex-audio"), exBilan);
   $("ex-remonter").disabled = !d.parent;
   $("ex-remonter").onclick = () => ouvrirDossier(d.parent);
   for (const s of d.dossiers || []) liste.append(el("div", { class: "dossier", onclick: () => ouvrirDossier(s.chemin) }, "📁 " + s.nom));
-  if (exChemin && !(d.dossiers || []).length) liste.append(el("p", { class: "note" }, "Aucun sous-répertoire."));
+  if (exChemin && !(d.dossiers || []).length) liste.append(ecrire(el("p", { class: "note" }), ref("ui.ex.vide")));
   $("ex-choisir").disabled = !exChemin;
 }
 $("ex-annuler").addEventListener("click", () => $("explorateur").close());
 $("ex-choisir").addEventListener("click", () => {
   if (exChemin) {
     $(exCible).value = exChemin;
-    if (exCible === "source") $("info-source").textContent = $("ex-audio").textContent;
+    if (exCible === "source") ecrire($("info-source"), exBilan);
   }
   $("explorateur").close();
 });
 
-init().catch((e) => { $("erreur").textContent = e.message; $("erreur").hidden = false; });
+init().catch(montrerErreur);

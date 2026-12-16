@@ -16,6 +16,8 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .textes import Texte
+
 ETAPES = ("lid", "vad", "diarisation", "asr", "identifiants")
 MODES = ("portable", "gpu")
 
@@ -217,28 +219,28 @@ def modele_present(mid: str) -> bool:
 def option_disponible(o: Option) -> tuple[bool, str]:
     manquants = [m for m in o.modeles if not modele_present(m)]
     if manquants:
-        return False, "modèle absent : " + ", ".join(manquants)
+        return False, Texte("srv.modele_absent", "modèle absent : {modeles}", modeles=", ".join(manquants))
     return True, ""
 
 
 def gpu_disponible() -> tuple[bool, str]:
     """Le mode GPU exige une carte CUDA visible de CTranslate2. macOS n'a pas de CUDA."""
     if sys.platform == "darwin":
-        return False, "pas de CUDA sous macOS : le mode portable utilise le processeur"
+        return False, Texte("srv.gpu.macos", "pas de CUDA sous macOS : le mode portable utilise le processeur")
     try:
         from .cuda import precharger
         precharger()
         import ctranslate2
         n = ctranslate2.get_cuda_device_count()
     except Exception as e:                                    # pragma: no cover - dépend de la machine
-        return False, f"CTranslate2 sans CUDA ({e.__class__.__name__})"
+        return False, Texte("srv.gpu.ctranslate", "CTranslate2 sans CUDA ({erreur})", erreur=e.__class__.__name__)
     if n < 1:
-        return False, "aucune carte NVIDIA CUDA détectée"
+        return False, Texte("srv.gpu.aucune", "aucune carte NVIDIA CUDA détectée")
     from .cuda import bibliotheques_presentes
     ok, motif = bibliotheques_presentes()
     if not ok:
-        return False, f"{n} carte(s) CUDA, mais {motif}"
-    return True, f"{n} carte(s) CUDA, {motif}"
+        return False, Texte("srv.gpu.mais", "{n} carte(s) CUDA, mais {motif}", n=n, motif=motif)
+    return True, Texte("srv.gpu.ok", "{n} carte(s) CUDA, {motif}", n=n, motif=motif)
 
 
 def materiel() -> dict:

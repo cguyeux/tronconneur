@@ -10,9 +10,18 @@ async function api(chemin, corps) {
     opts.body = JSON.stringify(corps);
   }
   const r = await fetch(chemin, opts);
-  const d = await r.json().catch(() => ({ erreur: `réponse illisible (${r.status})` }));
-  if (!r.ok) throw new Error(d.erreur || `erreur ${r.status}`);
-  return d;
+  return reponse(r);
+}
+
+// corps JSON d'une réponse, ou exception portant le message du serveur et sa référence traduisible
+async function reponse(r) {
+  const d = await r.json().catch(() => null);
+  if (r.ok && d) return d;
+  if (!d) throw erreurUI("ui.err.illisible", { statut: r.status });
+  if (!d.erreur) throw erreurUI("ui.err.statut", { statut: r.status });
+  const e = new Error(d.erreur);
+  e.ref = d.i18n;
+  throw e;
 }
 
 function duree(s) {
@@ -35,8 +44,8 @@ function el(tag, attrs = {}, ...enfants) {
 
 // Bouton « remonter en haut », visible dès que la page a défilé (listes longues de la page de validation).
 (() => {
-  const b = el("button", { id: "haut", type: "button", title: "Remonter en haut de la page", hidden: true,
-    onclick: () => window.scrollTo({ top: 0, behavior: "smooth" }) }, "↑ Haut de page");
+  const b = el("button", { id: "haut", type: "button", hidden: true, "data-i18n": "ui.haut",
+    "data-i18n-attr": "title:ui.haut_titre", onclick: () => window.scrollTo({ top: 0, behavior: "smooth" }) });
   document.body.append(b);
   window.addEventListener("scroll", () => { b.hidden = window.scrollY < 400; }, { passive: true });
 })();

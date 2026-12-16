@@ -31,6 +31,7 @@ from .decoupage import decouper
 from .identifiants import CATEGORIES, CATEGORIES_OBLIGATOIRES, DEFAUT as CATEGORIES_DEFAUT, DUREE_MIN_S, SEUIL_PAROLE, VERSION_DECISION, \
     Detecteur, classe_ecart, decider
 from .inventaire import inventorier
+from .textes import Texte, de_exception, joint, structure
 from .sortie import (CLASSES_REPECHABLES, deplacer_troncon, dossier_troncon, ecrire_json, ecrire_readme, journaliser_validation,
                      lire_manifeste, localiser_troncon, maintenant, nom_troncon, repeche_acquis)
 from .termes import Termes
@@ -89,9 +90,9 @@ class Config:
 
     def verifier(self) -> None:
         if self.mode not in catalogue.MODES:
-            raise ValueError(f"mode inconnu : {self.mode}")
+            raise ValueError(Texte("srv.cfg.mode", "mode inconnu : {mode}", mode=self.mode))
         if self.decoupage not in ("vad", "diarisation", "les_deux"):
-            raise ValueError(f"découpage inconnu : {self.decoupage}")
+            raise ValueError(Texte("srv.cfg.decoupage", "découpage inconnu : {decoupage}", decoupage=self.decoupage))
         etapes = {"lid": self.lid, "asr": self.asr, "identifiants": self.identifiants}
         if self.decoupage in ("vad", "les_deux"):
             etapes["vad"] = self.vad
@@ -100,43 +101,45 @@ class Config:
         for etape, oid in etapes.items():
             o = OPTIONS_PAR_ID.get(oid)
             if o is None or o.etape != etape or self.mode not in o.modes:
-                raise ValueError(f"option {oid!r} invalide pour l'étape {etape} en mode {self.mode}")
+                raise ValueError(Texte("srv.cfg.option_invalide", "option {option} invalide pour l'étape {etape} en mode {mode}",
+                                       option=repr(oid), etape=etape, mode=self.mode))
             ok, motif = catalogue.option_disponible(o)
             if not ok:
-                raise ValueError(f"option {oid} indisponible : {motif}")
+                raise ValueError(Texte("srv.cfg.option_indisponible", "option {option} indisponible : {motif}", option=oid, motif=motif))
         if not isinstance(self.langues, list):
-            raise ValueError("langues : liste de codes attendue")
+            raise ValueError(Texte("srv.cfg.langues_liste", "langues : liste de codes attendue"))
         langues_mod.valider(self.langues)
         if not isinstance(self.categories, list):
-            raise ValueError("categories : liste attendue")
+            raise ValueError(Texte("srv.cfg.categories_liste", "categories : liste attendue"))
         inconnues = [c for c in self.categories if c not in CATEGORIES]
         if inconnues:
-            raise ValueError(f"catégories d'identifiants inconnues : {inconnues}")
+            raise ValueError(Texte("srv.cfg.categories_inconnues", "catégories d'identifiants inconnues : {inconnues}", inconnues=str(inconnues)))
         self.categories = list(dict.fromkeys(self.categories))
         if not isinstance(self.fichier_termes, str):
-            raise ValueError("fichier_termes : chemin attendu")
+            raise ValueError(Texte("srv.cfg.fichier_termes", "fichier_termes : chemin attendu"))
         if self.fichier_termes:
             self.termes()                      # fichier absent, illisible ou terme invalide : refus avant tout calcul
         if self.format not in ("source", "wav", "mp3"):
-            raise ValueError(f"format inconnu : {self.format}")
+            raise ValueError(Texte("srv.cfg.format", "format inconnu : {format}", format=self.format))
         for nom, v, lo, hi in (("seuil_confiance", self.seuil_confiance, 0.0, 1.0),
                                ("seuil_parole", self.seuil_parole, 0.0, 1.0), ("duree_min_s", self.duree_min_s, 0.0, 30.0), ("min_s", self.min_s, 0.2, 60.0),
                                ("max_s", self.max_s, 1.0, 120.0)):
             if isinstance(v, bool) or not isinstance(v, (int, float)) or v != v or not lo <= v <= hi:
-                raise ValueError(f"{nom} : nombre attendu entre {lo} et {hi}, reçu {v!r}")
+                raise ValueError(Texte("srv.cfg.nombre", "{nom} : nombre attendu entre {lo} et {hi}, reçu {valeur}",
+                                       nom=nom, lo=lo, hi=hi, valeur=repr(v)))
         if not 2 * self.min_s <= self.max_s:
-            raise ValueError("il faut 2 × min_s <= max_s")
+            raise ValueError(Texte("srv.cfg.min_max", "il faut 2 × min_s <= max_s"))
         if isinstance(self.beam_size, bool) or not isinstance(self.beam_size, int) or not 1 <= self.beam_size <= 10:
-            raise ValueError(f"beam_size : entier attendu entre 1 et 10, reçu {self.beam_size!r}")
+            raise ValueError(Texte("srv.cfg.faisceau", "beam_size : entier attendu entre 1 et 10, reçu {valeur}", valeur=repr(self.beam_size)))
         if self.mode == "gpu":
             ok, motif = catalogue.gpu_disponible()
             if not ok:
-                raise ValueError(f"mode GPU indisponible : {motif}")
+                raise ValueError(Texte("srv.cfg.gpu", "mode GPU indisponible : {motif}", motif=motif))
         src, cib = Path(self.source), Path(self.cible)
         if not src.is_dir():
-            raise ValueError(f"répertoire source introuvable : {src}")
+            raise ValueError(Texte("srv.source_introuvable", "répertoire source introuvable : {chemin}", chemin=src))
         if cib == src or src in cib.parents:
-            raise ValueError("la cible ne peut pas être la source ni un de ses sous-répertoires")
+            raise ValueError(Texte("srv.cfg.cible_dans_source", "la cible ne peut pas être la source ni un de ses sous-répertoires"))
 
     def empreinte(self) -> dict:
         """Tout ce qui décrit le traitement (pour le manifeste et le README) ; fils de calcul exclus."""
@@ -190,19 +193,25 @@ class Etat:
     def __init__(self):
         self._v = threading.Lock()
         self.journal: deque[str] = deque(maxlen=300)
+        self.journal_i18n: deque = deque(maxlen=300)    # même ligne : (heure, structure traduisible ou None)
         self.echo = None                     # fonction appelée à chaque ligne de journal (CLI)
         self.reinit()
 
     def reinit(self, cible: str = ""):
         self.statut, self.cible, self.erreur = "pret", cible, None
+        self.erreur_i18n = None
         self.etape, self.libelle, self.fait, self.total, self.fichier = 0, "", 0.0, 0.0, ""
         self.debut = self.fin = None
         self.arreter = False
 
-    def log(self, msg: str) -> None:
-        ligne = f"{time.strftime('%H:%M:%S')} {msg}"
+    def log(self, msg: str, i18n: dict | None = None) -> None:
+        heure = time.strftime('%H:%M:%S')
+        ligne = f"{heure} {msg}"
+        if i18n is None and isinstance(msg, Texte):
+            i18n = structure(msg)
         with self._v:
             self.journal.append(ligne)
+            self.journal_i18n.append((heure, i18n))
         if self.echo:
             self.echo(ligne)
 
@@ -224,10 +233,12 @@ class Etat:
             eta = (ecoule / glob - ecoule) if (self.statut == "en_cours" and glob > 0.02) else None
             return {"statut": self.statut, "cible": self.cible, "erreur": self.erreur,
                     "etape": self.etape + 1, "n_etapes": len(ETAPES), "etape_libelle": self.libelle,
+                    "etape_cle": ETAPES[self.etape][0] if self.libelle and self.etape < len(ETAPES) else None,
+                    "erreur_i18n": self.erreur_i18n,
                     "fait": round(self.fait, 1), "total": round(self.total, 1), "fichier": self.fichier,
                     "pct_etape": round(100 * frac, 1), "pct_global": round(100 * min(glob, 1.0), 1),
                     "ecoule_s": round(ecoule), "restant_s": round(eta) if eta is not None else None,
-                    "journal": list(self.journal)[-40:]}
+                    "journal": list(self.journal)[-40:], "journal_i18n": list(self.journal_i18n)[-40:]}
 
 
 def _threads(cfg: Config) -> int:
@@ -277,7 +288,8 @@ class Pipeline:
             self._liberer_whisper()
             gpu = self.cfg.mode == "gpu"
             ct = ("float16" if mid.endswith("fp16") else "int8_float16") if gpu else "int8"
-            self.etat.log(f"chargement de {mid} ({'cuda' if gpu else 'cpu'}, {ct}, faisceau {self.cfg.beam_size})")
+            self.etat.log(Texte("srv.log.chargement", "chargement de {modele} ({materiel}, {calcul}, faisceau {faisceau})",
+                                modele=mid, materiel="cuda" if gpu else "cpu", calcul=ct, faisceau=self.cfg.beam_size))
             self._whisper = Whisper(chemin_modele(mid), device="cuda" if gpu else "cpu", compute_type=ct,
                                     threads=_threads(self.cfg), beam_size=self.cfg.beam_size)
             self._whisper_id = mid
@@ -299,7 +311,8 @@ class Pipeline:
             return deja
         if not catalogue.modele_present(MODELE_PAROLE):
             if not self._parole_signalee:
-                self.etat.log(f"ATTENTION : {MODELE_PAROLE} absent, les tronçons sans parole ne sont pas filtrés")
+                self.etat.log(Texte("srv.log.parole_absent", "ATTENTION : {modele} absent, les tronçons sans parole ne sont pas filtrés",
+                                    modele=MODELE_PAROLE))
                 self._parole_signalee = True
             return None
         if self._silero_parole is None:
@@ -314,7 +327,8 @@ class Pipeline:
     def _etape(self, i: int, total: float):
         self._verif_arret()
         self.etat.maj(etape=i, libelle=ETAPES[i][1], fait=0.0, total=float(total), fichier="")
-        self.etat.log(f"étape {i + 1}/{len(ETAPES)} : {ETAPES[i][1]}")
+        self.etat.log(Texte("srv.log.etape", "étape {i}/{n} : {libelle}", i=i + 1, n=len(ETAPES),
+                            libelle=Texte(f"etape.{ETAPES[i][0]}", ETAPES[i][1])))
 
     # ---------- exécution ----------
     def preparer_cible(self) -> None:
@@ -330,9 +344,10 @@ class Pipeline:
             ancienne_lourde = {k: ancienne.get(k, _defaut(k)) for k in lourde}
             ecart = [k for k in lourde if k != "source" and ancienne_lourde[k] != lourde[k]]
             if ecart or not _meme_source(ancienne_lourde["source"], lourde["source"]):
-                raise ValueError("cette cible contient déjà un traitement fait avec d'autres réglages de transcription "
-                                 f"ou une autre source ({', '.join(ecart) or 'source'}) : choisir une cible vide, ou "
-                                 "relancer avec les mêmes réglages pour reprendre")
+                raise ValueError(Texte("srv.cible.autres_reglages",
+                                       "cette cible contient déjà un traitement fait avec d'autres réglages de transcription "
+                                       "ou une autre source ({ecart}) : choisir une cible vide, ou relancer avec les mêmes "
+                                       "réglages pour reprendre", ecart=", ".join(ecart) or "source"))
             if decp.exists():
                 ancienne_dec = json.loads(decp.read_text(encoding="utf-8"))
             else:                                  # cible d'avant la 0.2 : décisions rendues par une logique antérieure
@@ -340,9 +355,10 @@ class Pipeline:
             if ancienne_dec != decision or self.redecision:
                 self.redecision = True
                 change = [k for k in decision if ancienne_dec.get(k) != decision[k]]
-                self.etat.log("mêmes réglages de transcription, "
-                              + (f"autres réglages de tri ({', '.join(change)})" if change else "tri rejoué")
-                              + " : les décisions sont recalculées sans retranscrire, les tronçons déplacés")
+                quoi = (Texte("srv.log.autres_reglages", "autres réglages de tri ({change})", change=", ".join(change))
+                        if change else Texte("srv.log.tri_rejoue", "tri rejoué"))
+                self.etat.log(Texte("srv.log.redecision", "mêmes réglages de transcription, {quoi} : les décisions sont "
+                                    "recalculées sans retranscrire, les tronçons déplacés", quoi=quoi))
                 anciens = self.travail / "identifiants"
                 if anciens.exists():
                     base = self.travail / f"identifiants.{time.strftime('%Y%m%d-%H%M%S')}"
@@ -350,11 +366,11 @@ class Pipeline:
                                 if not p.exists())
                     anciens.rename(cote)
             else:
-                self.etat.log("même configuration : reprise du travail déjà fait")
+                self.etat.log(Texte("srv.log.reprise", "même configuration : reprise du travail déjà fait"))
         else:
             autres = [p for p in self.cible.iterdir() if p.name != ".travail"]
             if autres:
-                raise ValueError("la cible n'est pas vide : choisir un répertoire vide ou nouveau")
+                raise ValueError(Texte("srv.cible.non_vide", "la cible n'est pas vide : choisir un répertoire vide ou nouveau"))
         ecrire_json(cfgp, lourde)
         ecrire_json(decp, decision)
 
@@ -371,16 +387,20 @@ class Pipeline:
             self.identifiants(sources)
             man = self.export(sources)
             self.etat.maj(statut="termine", fin=time.time(), etape=len(ETAPES) - 1, fait=1.0, total=1.0)
-            self.etat.log(f"terminé : {len(man['troncons'])} tronçons, "
-                          f"{sum(t['statut'] == 'anonymise' for t in man['troncons'])} anonymisés à valider")
+            self.etat.log(Texte("srv.log.termine", "terminé : {n} tronçons, {ok} anonymisés à valider", n=len(man["troncons"]),
+                                ok=sum(t["statut"] == "anonymise" for t in man["troncons"])))
             return man
         except Arret:
             self.etat.maj(statut="arrete", fin=time.time())
-            self.etat.log("arrêté à la demande ; relancer avec les mêmes réglages reprend le travail")
+            self.etat.log(Texte("srv.log.arrete", "arrêté à la demande ; relancer avec les mêmes réglages reprend le travail"))
             raise
         except Exception as e:
-            self.etat.maj(statut="erreur", fin=time.time(), erreur=f"{e.__class__.__name__} : {e}")
-            self.etat.log("ERREUR " + "".join(traceback.format_exception_only(e)).strip())
+            message = e.args[0] if de_exception(e) else None
+            self.etat.maj(statut="erreur", fin=time.time(), erreur=f"{e.__class__.__name__} : {e}",
+                          erreur_i18n=structure(joint(f"{e.__class__.__name__} : ", message)) if message else None)
+            self.etat.log("ERREUR " + "".join(traceback.format_exception_only(e)).strip(),
+                          structure(joint(Texte("srv.log.erreur", "ERREUR "), f"{e.__class__.__name__}: ", message))
+                          if message else None)
             raise
         finally:
             self._liberer_whisper()
@@ -401,13 +421,15 @@ class Pipeline:
                 d["duree_s"] = round(audio.duree(s.chemin), 3)
             except Exception as e:
                 d["duree_s"], d["erreur"] = 0.0, f"illisible : {e}"
-                self.etat.log(f"{s.relatif} illisible ({e})")
+                self.etat.log(Texte("srv.log.illisible", "{fichier} illisible ({erreur})", fichier=s.relatif, erreur=str(e)))
             out.append(d)
         n_doubl = sum(len(d["doublons"]) for d in out)
-        self.etat.log(f"{len(out)} fichiers audio distincts"
-                      + (f", {n_doubl} doublon(s) de contenu ignoré(s)" if n_doubl else ""))
+        parties = [Texte("srv.log.fichiers", "{n} fichiers audio distincts", n=len(out))]
+        if n_doubl:
+            parties.append(Texte("srv.log.doublons", ", {n} doublon(s) de contenu ignoré(s)", n=n_doubl))
+        self.etat.log(joint(*parties))
         if not out:
-            raise ValueError("aucun fichier audio dans la source")
+            raise ValueError(Texte("srv.aucun_audio", "aucun fichier audio dans la source"))
         self._ecrire("sources.json", out)
         return out
 
@@ -477,8 +499,10 @@ class Pipeline:
                 "troncons": [asdict(t) for t in troncons], "ecartes_courts": ecartes,
                 "parole_s": round(sum(p.end - p.start for p in parole), 2) if parole is not None else None,
                 "n_locuteurs": len({t.locuteur for t in tours}) if tours is not None else None})
-            self.etat.log(f"x={s['x']} : {len(troncons)} tronçons"
-                          + (f", {len({t.locuteur for t in tours})} locuteur(s)" if tours is not None else ""))
+            parties = [Texte("srv.log.troncons", "x={x} : {n} tronçons", x=s["x"], n=len(troncons))]
+            if tours is not None:
+                parties.append(Texte("srv.log.locuteurs", ", {n} locuteur(s)", n=len({t.locuteur for t in tours})))
+            self.etat.log(joint(*parties))
             fait += s["duree_s"]
             self.etat.maj(fait=fait)
         silero = diar = None
@@ -508,7 +532,8 @@ class Pipeline:
             if len(res) > len(troncons):
                 res = []
             if res:
-                self.etat.log(f"x={s['x']} : reprise au tronçon {len(res) + 1}/{len(troncons)}")
+                self.etat.log(Texte("srv.log.reprise_troncon", "x={x} : reprise au tronçon {i}/{n}", x=s["x"], i=len(res) + 1,
+                                    n=len(troncons)))
                 fait += sum(t["end"] - t["start"] for t in troncons[:len(res)])
                 self.etat.maj(fait=fait)
             x16, _ = audio.charger(s["chemin"])
@@ -534,7 +559,7 @@ class Pipeline:
                 raise
             self._ecrire(partiel, res)
             os.replace(self.travail / partiel, self.travail / f"asr/{s['x']}.json")
-            self.etat.log(f"x={s['x']} : {len(res)} tronçons transcrits")
+            self.etat.log(Texte("srv.log.transcrits", "x={x} : {n} tronçons transcrits", x=s["x"], n=len(res)))
 
     # 5
     def identifiants(self, sources) -> None:
@@ -562,7 +587,8 @@ class Pipeline:
                                 duree_min_s=self.cfg.duree_min_s).dict() for r, pm, t in zip(asr, parole, trs)]
             self._ecrire(f"identifiants/{s['x']}.json", verdicts)
             n_ok = sum(v["statut"] == "anonymise" for v in verdicts)
-            self.etat.log(f"x={s['x']} : {n_ok}/{len(verdicts)} tronçons sans identifiant détecté")
+            self.etat.log(Texte("srv.log.sans_identifiant", "x={x} : {ok}/{n} tronçons sans identifiant détecté", x=s["x"], ok=n_ok,
+                                n=len(verdicts)))
             self.etat.maj(fait=self.etat.fait + 1)
         self._silero_parole = None
         gc.collect()
@@ -637,7 +663,9 @@ class Pipeline:
         ecrire_json(manp, man)
         ecrire_readme(self.cible, man)
         if deplaces or revoques:
-            self.etat.log(f"re-décision : {deplaces} tronçon(s) déplacé(s)"
-                          + (f", {len(revoques)} validation(s) révoquée(s) : {', '.join(revoques[:10])}"
-                             + (" …" if len(revoques) > 10 else "") if revoques else ""))
+            parties = [Texte("srv.log.deplaces", "re-décision : {n} tronçon(s) déplacé(s)", n=deplaces)]
+            if revoques:
+                parties.append(Texte("srv.log.revoques", ", {n} validation(s) révoquée(s) : {noms}", n=len(revoques),
+                                     noms=", ".join(revoques[:10]) + (" …" if len(revoques) > 10 else "")))
+            self.etat.log(joint(*parties))
         return man

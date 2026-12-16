@@ -29,6 +29,7 @@ from . import audio
 from .identifiants import SEUIL_PAROLE
 from .langues import libelle
 from .sortie import ecrire_json, lire_manifeste, maintenant
+from .textes import Texte
 
 ECART_MAX_S = 2.0
 DUREE_MAX_S = 30.0
@@ -65,7 +66,7 @@ def _detecteur(cfg):
     o = OPTIONS_PAR_ID[cfg.identifiants]
     ok, motif = catalogue.option_disponible(o)
     if not ok:
-        raise RuntimeError(f"détecteur d'identifiants indisponible pour la redétection : {motif}")
+        raise RuntimeError(Texte("srv.conso.detecteur", "détecteur d'identifiants indisponible pour la redétection : {motif}", motif=motif))
     dossiers = {("gliner" if mid.startswith("gliner") else "xlmr"): chemin_modele(mid) for mid in o.modeles}
     return Detecteur(o.params["detecteurs"], cfg.categories, dossiers, threads=_threads(cfg),
                      providers=_ort_providers(cfg.mode))
@@ -77,7 +78,8 @@ def _silero(cfg):
     from .pipeline import MODELE_PAROLE, _threads
     from .vad import SileroVAD
     if not catalogue.modele_present(MODELE_PAROLE):
-        raise RuntimeError(f"modèle {MODELE_PAROLE} absent : la parole dans les écarts ne peut pas être contrôlée")
+        raise RuntimeError(Texte("srv.conso.parole", "modèle {modele} absent : la parole dans les écarts ne peut pas être contrôlée",
+                                 modele=MODELE_PAROLE))
     return SileroVAD(chemin_modele(MODELE_PAROLE), rate=16000, threads=_threads(cfg))
 
 
@@ -94,19 +96,20 @@ def consolider(cible: str | Path, *, ecart_max_s: float = ECART_MAX_S, duree_max
     sources = {s["x"]: s for s in man["sources"] if not s.get("erreur")}
     valides = [t for t in man["troncons"] if t.get("validation") == "valide"]
     if not valides:
-        raise ValueError("aucun tronçon validé à l'écoute : rien à consolider (valider d'abord, `tronconneur valider`)")
+        raise ValueError(Texte("srv.conso.rien",
+                               "aucun tronçon validé à l'écoute : rien à consolider (valider d'abord, `tronconneur valider`)"))
     vad = vad or _silero(cfg)
     detecteur = detecteur or _detecteur(cfg)
     out = cible / "consolide"
     if out.exists():
         cote = cible / ".travail" / f"consolide.{time.strftime('%Y%m%d-%H%M%S')}"
         out.rename(cote)
-        journal(f"corpus consolidé précédent mis de côté : {cote.relative_to(cible)}")
+        journal(Texte("srv.log.conso_cote", "corpus consolidé précédent mis de côté : {chemin}", chemin=cote.relative_to(cible)))
     resultat, refus, frontieres = [], {"ecart_parole": 0, "frontiere_entite": 0}, []
     for x in sorted({t["x"] for t in valides}):
         src = sources.get(x)
         if src is None:
-            raise ValueError(f"source de l'appel {x} introuvable dans le manifeste")
+            raise ValueError(Texte("srv.conso.source", "source de l'appel {x} introuvable dans le manifeste", x=x))
         x16, _ = audio.charger(src["chemin"])
         xn, sr = audio.charger(src["chemin"], None)
 
@@ -147,7 +150,8 @@ def consolider(cible: str | Path, *, ecart_max_s: float = ECART_MAX_S, duree_max
             resultat.append({"nom": nom, "x": x, "langue": g[0]["langue"], "ext": ext, "debut": debut, "fin": fin,
                              "duree_s": round(fin - debut, 2), "troncons": [t["nom"] for t in g], "texte": texte,
                              "ecarts_s": [round(b["debut"] - a["fin"], 2) for a, b in zip(g, g[1:])]})
-        journal(f"appel {x} : {sum(len(g) for g in finaux)} tronçons validés -> {len(finaux)} enregistrements")
+        journal(Texte("srv.log.conso_appel", "appel {x} : {n} tronçons validés -> {k} enregistrements", x=x,
+                      n=sum(len(g) for g in finaux), k=len(finaux)))
     duree_av = sum(t["fin"] - t["debut"] for t in valides)
     bilan = {"cree": maintenant(), "outil_version": man.get("outil"), "ecart_max_s": ecart_max_s,
              "duree_max_s": duree_max_s, "seuil_parole": seuil, "n_troncons_valides": len(valides),

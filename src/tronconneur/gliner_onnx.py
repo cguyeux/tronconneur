@@ -19,6 +19,8 @@ from pathlib import Path
 
 import numpy as np
 
+from .textes import Texte
+
 MOT = re.compile(r"\w+(?:[-_]\w+)*|\S")
 
 
@@ -50,7 +52,7 @@ class GlinerOnnx:
         self.tok.no_padding()
         onnx = sorted(dossier.glob("*.onnx"))
         if not onnx:
-            raise FileNotFoundError(f"aucun fichier .onnx dans {dossier}")
+            raise FileNotFoundError(Texte("srv.onnx_absent", "aucun fichier .onnx dans {dossier}", dossier=dossier))
         opts = ort.SessionOptions()
         if threads:
             opts.intra_op_num_threads = threads

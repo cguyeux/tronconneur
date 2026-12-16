@@ -3,203 +3,169 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Tronçonneur d'appels</title>
+<title data-i18n="ui.titre_lancement"></title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <header>
-  <h1>Tronçonneur d'appels d'urgence</h1>
+  <h1 data-i18n="ui.titre"></h1>
   <span class="sous" id="version"></span>
-  <span class="sous">Tout se fait sur cet ordinateur, sans connexion Internet.</span>
-  <a class="sous a-droite vue-op" href="#admin">Réglages (administrateur)</a>
-  <a class="sous a-droite vue-admin" href="#" hidden>Revenir au traitement</a>
+  <span class="sous" data-i18n="ui.hors_ligne"></span>
+  <a class="sous a-droite vue-op" href="#admin" data-i18n="ui.reglages_admin"></a>
+  <a class="sous a-droite vue-admin" href="#" hidden data-i18n="ui.revenir_traitement"></a>
+  <select id="langue-ui" class="langue" data-i18n-attr="aria-label:ui.langue title:ui.langue"></select>
 </header>
 <main>
 <div id="formulaire">
   <details class="aide carte-aide vue-op" id="aide-generale">
-    <summary>Comment fonctionne le tronçonneur ?</summary>
-    <p>L'outil transforme un répertoire d'enregistrements d'appels en un <b>corpus désensibilisé</b> : de courts extraits
-      (« tronçons », de la taille d'une phrase) dont aucun ne contient d'information permettant d'identifier une personne.
-      Tout se passe sur cet ordinateur, rien n'est envoyé sur Internet.</p>
+    <summary data-i18n="ui.aide.titre"></summary>
+    <p data-i18n-html="ui.aide.intro"></p>
     <ol>
-      <li><b>Langue</b> : l'outil écoute le début de chaque appel et reconnaît sa langue parmi celles retenues dans les réglages.</li>
-      <li><b>Découpage</b> : chaque appel est coupé en tronçons de 1,5 à 15 secondes, aux silences ou aux changements de locuteur.</li>
-      <li><b>Transcription</b> : chaque tronçon est mis par écrit par un modèle de reconnaissance de la parole (Whisper).</li>
-      <li><b>Tri</b> : tout tronçon dont le texte contient un identifiant (nom, adresse, numéro, âge…) est <b>écarté en
-        entier</b>, sans être caviardé ; un tronçon mal transcrit est écarté aussi, puisqu'on ne peut pas y vérifier l'absence d'identifiant.</li>
-      <li><b>Écoute</b> : une personne écoute chacun des tronçons restants dans la page de validation et confirme
-        (« valide ») ou rejette (« invalide »). Seuls les tronçons validés vont dans le dossier <code>final/</code>,
-        le seul destiné à sortir du service.</li>
+      <li data-i18n-html="ui.aide.langue"></li>
+      <li data-i18n-html="ui.aide.decoupage"></li>
+      <li data-i18n-html="ui.aide.transcription"></li>
+      <li data-i18n-html="ui.aide.tri"></li>
+      <li data-i18n-html="ui.aide.ecoute"></li>
     </ol>
-    <p>Le tri automatique est prudent mais pas infaillible : c'est l'écoute humaine qui garantit le corpus. Pour un premier
-      essai, il suffit de déposer ou de choisir les enregistrements, puis de cliquer sur « Go » avec les réglages proposés.</p>
+    <p data-i18n="ui.aide.conclusion"></p>
   </details>
 
   <section class="carte vue-op" id="depot" hidden>
-    <h2>Déposer des enregistrements</h2>
-    <div class="ligne"><label class="titre" for="lot">Nom du lot</label><input type="text" id="lot" autocomplete="off"></div>
+    <h2 data-i18n="ui.depot.titre"></h2>
+    <div class="ligne"><label class="titre" for="lot" data-i18n="ui.depot.lot"></label><input type="text" id="lot" autocomplete="off"></div>
     <div class="depose" id="zone-depot">
-      <input type="file" id="fichiers" multiple>
-      <span class="note">Choisir des fichiers ou les faire glisser ici.</span>
+      <input type="file" id="fichiers" multiple hidden>
+      <button type="button" id="choisir-fichiers" data-i18n="ui.parcourir"></button>
+      <span class="note" data-i18n="ui.depot.glisser"></span>
     </div>
     <div class="note" id="depot-etat"></div>
     <div class="erreur" id="depot-erreur" hidden></div>
   </section>
 
   <section class="carte vue-op">
-    <h2>Répertoires</h2>
-    <div class="ligne"><label class="titre" for="source">Appels à traiter (source)</label>
-      <input type="text" id="source" placeholder="répertoire contenant des fichiers .wav, .mp3…">
-      <button data-parcourir="source">Parcourir…</button></div>
+    <h2 data-i18n="ui.dossiers.titre"></h2>
+    <div class="ligne"><label class="titre" for="source" data-i18n="ui.dossiers.source"></label>
+      <input type="text" id="source" data-i18n-attr="placeholder:ui.dossiers.source_exemple">
+      <button data-parcourir="source" data-i18n="ui.parcourir"></button></div>
     <div class="ligne note" id="info-source"></div>
-    <div class="ligne"><label class="titre" for="cible">Résultats (cible)</label>
-      <input type="text" id="cible" placeholder="répertoire vide ou nouveau">
-      <button data-parcourir="cible">Parcourir…</button></div>
-    <details class="aide"><summary>Que mettre dans ces répertoires ?</summary>
-      <p>La cible doit être vide ou ne pas exister ; elle sera créée. Relancer sur la même cible avec les mêmes réglages
-        reprend un traitement interrompu ; relancer en ne changeant que la détection des identifiants (réglages
-        administrateur) recalcule le tri sans retranscrire et déplace les tronçons concernés.</p>
-      <p><b>Source</b> : le répertoire qui contient les enregistrements (<code>.wav</code>, <code>.mp3</code>, <code>.flac</code>…),
-        sous-répertoires compris. Il n'est jamais modifié.</p>
-      <p><b>Cible</b> : un répertoire vide ou inexistant, où l'outil range les résultats : un dossier par langue
-        (<code>anonymise/</code> à écouter, <code>non_anonymise/</code> écartés par l'outil, <code>rejete/</code> rejetés à l'écoute),
-        <code>final/</code> pour les tronçons validés, et un <code>manifeste.json</code> qui relie chaque tronçon à son appel
-        d'origine. Ce manifeste est <b>sensible</b> : il doit rester dans le service.</p>
+    <div class="ligne"><label class="titre" for="cible" data-i18n="ui.dossiers.cible"></label>
+      <input type="text" id="cible" data-i18n-attr="placeholder:ui.dossiers.cible_exemple">
+      <button data-parcourir="cible" data-i18n="ui.parcourir"></button></div>
+    <details class="aide"><summary data-i18n="ui.dossiers.aide"></summary>
+      <p data-i18n-html="ui.dossiers.aide_reprise"></p>
+      <p data-i18n-html="ui.dossiers.aide_source"></p>
+      <p data-i18n-html="ui.dossiers.aide_cible"></p>
     </details>
   </section>
 
   <p class="note vue-op" id="resume-reglages"></p>
 
-  <p class="note vue-admin" hidden>Réglages réservés à la personne qui administre l'outil. Une fois enregistrés, ils
-    s'appliquent à tous les postes qui l'utilisent.</p>
+  <p class="note vue-admin" hidden data-i18n="ui.admin.intro"></p>
   <section class="carte vue-admin" hidden>
-    <h2>1. Profil de la machine</h2>
-    <p class="note">Un profil choisit d'un coup les modèles et le mode de calcul adaptés à la puissance de l'ordinateur.
-      Celui que l'outil conseille est présélectionné d'après ce qu'il a détecté.</p>
-    <div class="ligne"><label class="titre" for="profil">Profil</label><select id="profil"></select></div>
+    <h2 data-i18n="ui.profil.titre"></h2>
+    <p class="note" data-i18n="ui.profil.intro"></p>
+    <div class="ligne"><label class="titre" for="profil" data-i18n="ui.profil.label"></label><select id="profil"></select></div>
     <div class="note" id="info-profil"></div>
-    <details class="aide"><summary>Quel profil choisir ?</summary>
+    <details class="aide"><summary data-i18n="ui.profil.aide"></summary>
       <div class="tableau-defilant"><table class="profils" id="table-profils"></table></div>
-      <p>Plus le profil est fort, plus le modèle de transcription est gros : il transcrit mieux, donc moins de tronçons
-        sont écartés faute de confiance, mais il demande plus de calcul. Sur un ordinateur de base, un gros modèle
-        fonctionnerait aussi, seulement beaucoup plus lentement (des heures pour quelques dizaines d'appels).</p>
-      <p>La <b>détection des identifiants est la même dans tous les profils</b> : le niveau de protection du corpus ne
-        dépend pas de la machine. Un profil indisponible l'est parce que la carte graphique ou ses modèles manquent.</p>
-      <p>À titre indicatif, sur deux appels d'essai et 4 cœurs, le profil de base a traité les appels en 70 secondes et le
-        profil musclé en 7 minutes, en gardant 11 tronçons à écouter sur 24 contre 14. Ces écarts n'ont pas encore été
-        mesurés sur un vrai lot d'appels d'urgence. Toucher à un réglage plus bas repasse en « choix libre ».</p>
+      <p data-i18n="ui.profil.aide_taille"></p>
+      <p data-i18n-html="ui.profil.aide_identifiants"></p>
+      <p data-i18n="ui.profil.aide_essai"></p>
     </details>
-    <h3 class="sous-titre">Mode de calcul</h3>
-    <label class="choix"><input type="radio" name="mode" value="portable" checked> Ordinateur portable (processeur)</label>
-    <label class="choix"><input type="radio" name="mode" value="gpu"> Carte graphique NVIDIA (GPU)</label>
+    <h3 class="sous-titre" data-i18n="ui.calcul.titre"></h3>
+    <label class="choix"><input type="radio" name="mode" value="portable" checked> <span data-i18n="ui.calcul.portable"></span></label>
+    <label class="choix"><input type="radio" name="mode" value="gpu"> <span data-i18n="ui.calcul.gpu"></span></label>
     <div class="note" id="info-gpu"></div>
   </section>
 
   <section class="carte vue-admin" hidden>
-    <h2>2. Modèles par étape</h2>
-    <details class="aide"><summary>À quoi sert chaque étape ?</summary>
+    <h2 data-i18n="ui.modeles.titre"></h2>
+    <details class="aide"><summary data-i18n="ui.modeles.aide"></summary>
       <dl>
-        <dt>Identification de la langue</dt><dd>Reconnaît la langue de l'appel pour le ranger et imposer cette langue à la
-          transcription. Un petit modèle suffit souvent ; un gros se trompe moins sur les appels courts ou bruités.</dd>
-        <dt>Découpage</dt><dd><b>Détection de parole</b> (VAD) : coupe aux silences ; c'est le choix conseillé, réglé pour le
-          téléphone. <b>Diarisation</b> : coupe à chaque changement de locuteur (opérateur, appelant), plus lent. <b>Les
-          deux</b> : tronçons d'un seul locuteur et sans silence, plus courts.</dd>
-        <dt>Transcription</dt><dd>Met chaque tronçon par écrit. C'est l'étape la plus longue et celle dont dépend la qualité
-          du tri : un texte faux peut masquer un identifiant, d'où l'écartement des tronçons peu sûrs.</dd>
-        <dt>Décodage</dt><dd>Le modèle compare plusieurs hypothèses de texte (faisceau de 5) ou n'en garde qu'une (plus
-          rapide, un peu moins exact).</dd>
-        <dt>Détection des identifiants</dt><dd><b>GLiNER</b> repère dans le texte les noms, lieux, dates… ; les
-          <b>règles</b> attrapent ce qui a une forme fixe (numéros dictés chiffre par chiffre, plaques, courriels). L'union
-          avec XLM-R écarte davantage de tronçons ; les règles seules laissent passer des noms et sont déconseillées.</dd>
+        <dt data-i18n="ui.modeles.lid"></dt><dd data-i18n-html="ui.modeles.aide_lid"></dd>
+        <dt data-i18n="ui.modeles.decoupage"></dt><dd data-i18n-html="ui.modeles.aide_decoupage"></dd>
+        <dt data-i18n="ui.modeles.asr"></dt><dd data-i18n-html="ui.modeles.aide_asr"></dd>
+        <dt data-i18n="ui.modeles.decodage"></dt><dd data-i18n-html="ui.modeles.aide_decodage"></dd>
+        <dt data-i18n="ui.modeles.identifiants"></dt><dd data-i18n-html="ui.modeles.aide_identifiants"></dd>
       </dl>
     </details>
-    <p class="note">Dans chaque liste, les modèles sont rangés par qualité <em>attendue</em>, la meilleure en tête. Cet ordre vient de la littérature et du banc d'essai IAppels ; il n'a pas été mesuré sur vos appels.</p>
-    <div class="ligne"><label class="titre" for="lid">Identification de la langue</label><select id="lid"></select></div>
-    <div class="ligne"><span class="titre" style="min-width:170px;font-weight:600">Découpage</span>
-      <label class="choix"><input type="radio" name="decoupage" value="vad" checked> Détection de parole (VAD)</label>
-      <label class="choix"><input type="radio" name="decoupage" value="diarisation"> Changements de locuteur (diarisation)</label>
-      <label class="choix"><input type="radio" name="decoupage" value="les_deux"> Les deux</label></div>
-    <div class="ligne" id="ligne-vad"><label class="titre" for="vad">Détection de parole</label><select id="vad"></select></div>
-    <div class="ligne" id="ligne-diarisation"><label class="titre" for="diarisation">Diarisation</label><select id="diarisation"></select></div>
-    <div class="ligne"><label class="titre" for="asr">Transcription</label><select id="asr"></select></div>
-    <div class="ligne"><label class="titre" for="beam_size">Décodage</label>
-      <select id="beam_size"><option value="5">qualité (faisceau de 5 hypothèses, défaut)</option><option value="1">rapide (une seule hypothèse, un peu moins exact)</option></select></div>
-    <div class="ligne"><label class="titre" for="identifiants">Détection des identifiants</label><select id="identifiants"></select></div>
+    <p class="note" data-i18n-html="ui.modeles.ordre"></p>
+    <div class="ligne"><label class="titre" for="lid" data-i18n="ui.modeles.lid"></label><select id="lid"></select></div>
+    <div class="ligne"><span class="titre" style="min-width:170px;font-weight:600" data-i18n="ui.modeles.decoupage"></span>
+      <label class="choix"><input type="radio" name="decoupage" value="vad" checked> <span data-i18n="ui.modeles.par_vad"></span></label>
+      <label class="choix"><input type="radio" name="decoupage" value="diarisation"> <span data-i18n="ui.modeles.par_diarisation"></span></label>
+      <label class="choix"><input type="radio" name="decoupage" value="les_deux"> <span data-i18n="ui.modeles.par_les_deux"></span></label></div>
+    <div class="ligne" id="ligne-vad"><label class="titre" for="vad" data-i18n="ui.modeles.vad"></label><select id="vad"></select></div>
+    <div class="ligne" id="ligne-diarisation"><label class="titre" for="diarisation" data-i18n="ui.modeles.diarisation"></label><select id="diarisation"></select></div>
+    <div class="ligne"><label class="titre" for="asr" data-i18n="ui.modeles.asr"></label><select id="asr"></select></div>
+    <div class="ligne"><label class="titre" for="beam_size" data-i18n="ui.modeles.decodage"></label>
+      <select id="beam_size"><option value="5" data-i18n="ui.modeles.faisceau_5"></option><option value="1" data-i18n="ui.modeles.faisceau_1"></option></select></div>
+    <div class="ligne"><label class="titre" for="identifiants" data-i18n="ui.modeles.identifiants"></label><select id="identifiants"></select></div>
     <div class="ligne note" id="notes-options"></div>
   </section>
 
   <section class="carte vue-admin" hidden>
-    <h2>3. Langues reconnues</h2>
+    <h2 data-i18n="ui.langues.titre"></h2>
     <div class="grille" id="langues"></div>
-    <p class="note">Ne cocher que les langues réellement présentes : chaque langue de plus est une occasion de confusion.
-      Un appel dont la langue n'est pas reconnue avec assez de confiance va dans le dossier <code>autre</code>.</p>
-    <label class="choix"><input type="checkbox" id="lid_par_troncon"> Vérifier aussi la langue de chaque tronçon (appels mélangeant deux langues, par exemple un opérateur francophone et un appelant étranger ; plus lent)</label>
+    <p class="note" data-i18n-html="ui.langues.note"></p>
+    <label class="choix"><input type="checkbox" id="lid_par_troncon"> <span data-i18n="ui.langues.par_troncon"></span></label>
   </section>
 
   <section class="carte vue-admin" hidden>
-    <h2>4. Ce qui rend un tronçon non anonyme</h2>
-    <p class="note">Tout tronçon où l'une des catégories cochées est détectée est écarté en entier. Un tronçon mal transcrit (confiance trop basse, texte vide ou douteux) est écarté aussi, car on ne peut pas y vérifier l'absence d'identifiant.</p>
+    <h2 data-i18n="ui.tri.titre"></h2>
+    <p class="note" data-i18n="ui.tri.intro"></p>
     <div class="grille" id="categories"></div>
-    <p class="note">« Communes » est décochée par défaut : un nom de ville seul identifie rarement quelqu'un, et le cocher
-      écarterait une grande part du corpus. Les données de santé (« maladie ») sont cochées, car elles sont sensibles au sens
-      du RGPD ; les décocher garde beaucoup plus de tronçons en secours à personne, au prix de ce risque.</p>
-    <div class="ligne"><label class="titre" for="seuil">Confiance minimale de la transcription</label>
+    <p class="note" data-i18n="ui.tri.communes"></p>
+    <div class="ligne"><label class="titre" for="seuil" data-i18n="ui.tri.seuil"></label>
       <input type="number" id="seuil" min="0" max="1" step="0.05" value="0.55"></div>
-    <p class="note">Entre 0 et 1 : la certitude moyenne du modèle sur son propre texte. Plus haut, on écarte plus de tronçons
-      douteux ; plus bas, on en garde davantage à écouter. 0,55 est la valeur conseillée.</p>
-    <div class="ligne"><label class="titre" for="duree_min">Durée minimale d'écoute (secondes)</label>
+    <p class="note" data-i18n="ui.tri.seuil_note"></p>
+    <div class="ligne"><label class="titre" for="duree_min" data-i18n="ui.tri.duree"></label>
       <input type="number" id="duree_min" min="0" max="30" step="0.5" value="3"></div>
-    <p class="note">Un tronçon plus court que cette durée n'est pas retenu pour l'écoute. 3 secondes est la valeur par défaut :
-      elle retire environ un cinquième des tronçons sans retirer de fuite entendue sur les lots mesurés. 0 coupe le filtre.</p>
-    <h3 class="sous-titre">Termes à bannir propres au site</h3>
-    <p class="note">Un terme par ligne (noms de bâtiments, de personnes, éléments de sécurité) ; <code>#</code> ouvre un
-      commentaire. Tout tronçon dont le transcrit en contient un est écarté en entier et ne peut pas être repêché. La
-      comparaison ignore casse, accents et ponctuation et tolère une faute de transcription (aucune sous 5 lettres, une de 5 à 11,
-      deux dès 12 ; les chiffres doivent être exacts). <b>Ce n'est pas une garantie</b> : un nom que la transcription écrit
-      autrement n'est pas reconnu. Inscrire aussi ses variantes d'écriture courantes ; l'écoute de validation reste nécessaire. La
-      liste reste sur ce serveur et n'est écrite dans aucune cible. Un changement rejoue le tri des cibles à leur relance.</p>
-    <textarea id="termes" rows="6" spellcheck="false" style="width:100%;font-family:monospace" aria-label="Termes à bannir"></textarea>
-    <div class="ligne"><button id="termes-enregistrer" type="button">Enregistrer la liste</button>
+    <p class="note" data-i18n="ui.tri.duree_note"></p>
+    <h3 class="sous-titre" data-i18n="ui.termes.titre"></h3>
+    <p class="note" data-i18n-html="ui.termes.note"></p>
+    <textarea id="termes" rows="6" spellcheck="false" style="width:100%;font-family:monospace" data-i18n-attr="aria-label:ui.termes.zone"></textarea>
+    <div class="ligne"><button id="termes-enregistrer" type="button" data-i18n="ui.termes.enregistrer"></button>
       <span id="termes-etat" class="note" role="status"></span></div>
-    <div class="ligne"><label class="titre" for="format">Format des tronçons</label>
-      <select id="format"><option value="source">comme le fichier d'origine (wav ou mp3)</option><option value="wav">wav</option><option value="mp3">mp3</option></select></div>
+    <div class="ligne"><label class="titre" for="format" data-i18n="ui.tri.format"></label>
+      <select id="format"><option value="source" data-i18n="ui.tri.format_source"></option><option value="wav">wav</option><option value="mp3">mp3</option></select></div>
   </section>
 
   <div class="erreur" id="erreur" hidden></div>
-  <div class="ligne vue-admin" hidden><button class="principal" id="enregistrer">Enregistrer les réglages</button>
-    <button id="annuler-reglages">Annuler</button></div>
-  <p class="note vue-op">Le traitement peut durer longtemps (de quelques minutes à plusieurs heures selon le nombre d'appels et le
-    profil). Il peut être arrêté à tout moment : relancé sur la même cible avec les mêmes réglages, il reprend là où il s'était arrêté.</p>
-  <div class="ligne vue-op"><button class="principal" id="go">Go</button>
-    <a href="#" id="lien-validation" hidden>Reprendre la validation du dernier traitement</a></div>
+  <div class="ligne vue-admin" hidden><button class="principal" id="enregistrer" data-i18n="ui.admin.enregistrer"></button>
+    <button id="annuler-reglages" data-i18n="ui.annuler"></button></div>
+  <p class="note vue-op" data-i18n="ui.duree_traitement"></p>
+  <div class="ligne vue-op"><button class="principal" id="go" data-i18n="ui.go"></button>
+    <a href="#" id="lien-validation" hidden data-i18n="ui.reprendre_validation"></a></div>
 </div>
 
 <section class="carte" id="progression" hidden>
-  <h2 id="p-titre">Traitement en cours</h2>
+  <h2 id="p-titre" data-i18n="ui.prog.en_cours"></h2>
   <div class="chiffres">
-    <div><span class="note">Étape</span><b id="p-etape">–</b></div>
-    <div><span class="note">Avancement global</span><b id="p-global">0 %</b></div>
-    <div><span class="note">Écoulé</span><b id="p-ecoule">–</b></div>
-    <div><span class="note">Restant estimé</span><b id="p-restant">–</b></div>
+    <div><span class="note" data-i18n="ui.prog.etape"></span><b id="p-etape">–</b></div>
+    <div><span class="note" data-i18n="ui.prog.global"></span><b id="p-global">0 %</b></div>
+    <div><span class="note" data-i18n="ui.prog.ecoule"></span><b id="p-ecoule">–</b></div>
+    <div><span class="note" data-i18n="ui.prog.restant"></span><b id="p-restant">–</b></div>
   </div>
   <div class="barre"><div id="p-barre"></div></div>
   <p class="note" style="margin:10px 0 4px"><span id="p-etape-libelle"></span> <span id="p-fichier"></span></p>
   <div class="barre fine"><div id="p-barre-etape"></div></div>
   <div class="erreur" id="p-erreur" hidden></div>
   <pre class="journal" id="p-journal"></pre>
-  <div class="ligne" style="margin-top:10px"><button id="arreter">Arrêter</button>
-    <button id="retour" hidden>Revenir aux réglages</button>
-    <button class="principal" id="ouvrir-validation" hidden>Ouvrir la validation</button></div>
+  <div class="ligne" style="margin-top:10px"><button id="arreter" data-i18n="ui.prog.arreter"></button>
+    <button id="retour" hidden data-i18n="ui.prog.retour"></button>
+    <button class="principal" id="ouvrir-validation" hidden data-i18n="ui.prog.ouvrir_validation"></button></div>
 </section>
 </main>
 
 <dialog id="explorateur">
-  <div class="tete"><b id="ex-titre">Choisir un répertoire</b><div class="note" id="ex-chemin"></div></div>
+  <div class="tete"><b id="ex-titre" data-i18n="ui.ex.titre"></b><div class="note" id="ex-chemin"></div></div>
   <div class="corps"><div class="racines" id="ex-racines"></div><div id="ex-liste"></div></div>
   <div class="pied"><span class="note" id="ex-audio" style="margin-right:auto"></span>
-    <button id="ex-remonter">Remonter</button><button id="ex-annuler">Annuler</button>
-    <button class="principal" id="ex-choisir" style="padding:7px 16px;font-size:15px">Choisir ce répertoire</button></div>
+    <button id="ex-remonter" data-i18n="ui.ex.remonter"></button><button id="ex-annuler" data-i18n="ui.annuler"></button>
+    <button class="principal" id="ex-choisir" style="padding:7px 16px;font-size:15px" data-i18n="ui.ex.choisir"></button></div>
 </dialog>
+<script src="i18n.js"></script>
 <script src="commun.js"></script>
 <script src="lancement.js"></script>
 </body>

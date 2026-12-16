@@ -22,6 +22,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .regles import Detection
+from .textes import Texte
 
 LONGUEUR_MIN = 3             # un terme plus court (« le », « de ») écarterait la moitié des tronçons : refusé à la lecture
 _MOT = re.compile(r"\w+", re.UNICODE)
@@ -82,7 +83,8 @@ class Termes:
             if not mots or mots in vus:
                 continue
             if len("".join(mots)) < LONGUEUR_MIN:
-                raise ValueError(f"terme trop court (au moins {LONGUEUR_MIN} lettres) : {brut!r}")
+                raise ValueError(Texte("srv.termes.court", "terme trop court (au moins {min} lettres) : {terme}",
+                                       min=LONGUEUR_MIN, terme=repr(brut)))
             vus.add(mots)
             self.termes.append(Terme(brut.strip(), mots))
         self.empreinte = hashlib.sha256("\n".join(sorted(" ".join(t.mots) for t in self.termes)).encode()).hexdigest()
@@ -93,7 +95,8 @@ class Termes:
         try:
             texte = chemin.read_text(encoding="utf-8-sig")
         except (OSError, UnicodeDecodeError) as e:
-            raise ValueError(f"liste de termes illisible ({chemin}) : {e}") from e
+            raise ValueError(Texte("srv.termes.illisible", "liste de termes illisible ({chemin}) : {erreur}", chemin=chemin,
+                                   erreur=str(e))) from e
         lignes = []
         for n, ligne in enumerate(texte.splitlines(), 1):
             ligne = ligne.split("#", 1)[0].strip()
@@ -102,7 +105,7 @@ class Termes:
             try:
                 Termes([ligne])
             except ValueError as e:
-                raise ValueError(f"{chemin}, ligne {n} : {e}") from e
+                raise ValueError(Texte("srv.termes.ligne", "{chemin}, ligne {n} : {erreur}", chemin=chemin, n=n, erreur=e.args[0])) from e
             lignes.append(ligne)
         return cls(lignes)
 

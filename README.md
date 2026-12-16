@@ -1,5 +1,7 @@
 # Tronçonneur d'appels d'urgence
 
+*English installation and user guide: [README.en.md](README.en.md)*
+
 Outil pour constituer, à partir d'enregistrements d'appels d'urgence, un corpus de travail désensibilisé : il reconnaît
 la langue de chaque appel, le découpe en tronçons de la taille d'une phrase, transcrit chaque tronçon, met de côté tout
 tronçon où il détecte un identifiant (nom, adresse, numéro, âge…), puis fait valider à l'écoute, par une personne, les
@@ -24,15 +26,8 @@ cd tronconneur
 sudo sh install.sh
 ```
 
-Tant que ce dépôt est privé (c'est le cas de cette version alpha), GitHub demande un jeton d'accès à la place du mot
-de passe. Avec le compte GitHub invité sur le dépôt : Settings, Developer settings, Personal access tokens, Tokens
-(classic), Generate new token (classic), cocher le droit `repo`. Puis, en remplaçant `JETON` par ce jeton :
-
-```
-git clone https://JETON@github.com/cguyeux/tronconneur.git
-cd tronconneur
-sudo GITHUB_TOKEN=JETON sh install.sh
-```
+Si le dépôt demande une authentification, créer un jeton GitHub (Settings, Developer settings, Personal access tokens)
+et le donner au script : `sudo GITHUB_TOKEN=JETON sh install.sh`.
 
 Le script télécharge l'image depuis la page des versions de ce dépôt, vérifie ses empreintes SHA-256, la charge dans
 Docker, crée le dossier de données `/srv/tronconneur` (avec `source/` et `cible/`), tire un jeton d'accès, démarre
@@ -73,6 +68,9 @@ Français, anglais, allemand, espagnol, polonais, russe, italien, arabe et portu
 essayé que sur six phrases de parole lue du corpus public FLEURS (portugais du Brésil), passées en qualité téléphonique :
 langue reconnue, transcription lisible. Aucun appel d'urgence ni aucun accent européen n'a été essayé, et le taux de fuite
 dans cette langue n'est pas mesuré ; un essai avec des appels réels reste nécessaire.
+
+L'interface s'affiche en français, portugais, espagnol ou anglais (liste en haut de chaque page, choix gardé par le
+navigateur) ; ce réglage est indépendant des langues des appels et ne change rien aux fichiers produits.
 
 ## Pour les opérateurs
 
@@ -137,9 +135,9 @@ permettent de savoir quels tronçons viennent du même appel.
 ## Mise à jour, arrêt, désinstallation
 
 ```
-sudo VERSION=0.3.0a8 sh install.sh maj     # nouvelle version (ici 0.3.0a8, à adapter) : les données ne bougent pas
+sudo VERSION=0.3.0a9 sh install.sh maj     # nouvelle version (ici 0.3.0a9, à adapter) : les données ne bougent pas
 sudo sh install.sh arreter
-sudo docker rm -f tronconneur && sudo docker image rm tronconneur:0.3.0a8    # désinstaller ; /srv/tronconneur reste
+sudo docker rm -f tronconneur && sudo docker image rm tronconneur:0.3.0a9    # désinstaller ; /srv/tronconneur reste
 ```
 
 ## Sécurité, en deux mots

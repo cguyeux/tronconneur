@@ -1,6 +1,8 @@
 """Langues proposées au classifieur, codes ISO 639-1 tels que Whisper les emploie."""
 from __future__ import annotations
 
+from .textes import Texte
+
 LANGUES = {
     "fr": "français", "en": "anglais", "de": "allemand", "es": "espagnol",
     "pl": "polonais", "ru": "russe", "it": "italien", "ar": "arabe", "pt": "portugais",
@@ -18,7 +20,8 @@ def libelle(code: str) -> str:
 def valider(codes: list[str]) -> list[str]:
     inconnus = [c for c in codes if c not in LANGUES]
     if inconnus:
-        raise ValueError(f"langues inconnues : {inconnus} (connues : {sorted(LANGUES)})")
+        raise ValueError(Texte("srv.langues.inconnues", "langues inconnues : {inconnus} (connues : {connues})",
+                               inconnus=str(inconnus), connues=str(sorted(LANGUES))))
     if not codes:
-        raise ValueError("au moins une langue doit être retenue")
+        raise ValueError(Texte("srv.langues.aucune", "au moins une langue doit être retenue"))
     return list(dict.fromkeys(codes))

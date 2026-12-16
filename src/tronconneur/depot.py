@@ -20,6 +20,7 @@ from .audio import EXTENSIONS
 from .pipeline import Config
 from .termes import Termes
 from .sortie import ecrire_json
+from .textes import Texte
 
 TAILLE_MAX = 2 * 1024 ** 3                      # par fichier
 RESERVE = 500 * 1024 ** 2                       # place libre à laisser sur le disque
@@ -36,7 +37,7 @@ def nom_sur(nom: str, quoi: str) -> str:
     nom = unicodedata.normalize("NFC", str(nom)).strip()
     if (not nom or nom.startswith(".") or "/" in nom or "\\" in nom or len(nom.encode("utf-8")) > 200
             or any(unicodedata.category(c).startswith("C") for c in nom)):
-        raise ValueError(f"{quoi} refusé : {nom!r}")
+        raise ValueError(Texte("srv.depot.nom_refuse", "{quoi} refusé : {nom}", quoi=quoi, nom=repr(nom)))
     return nom
 
 
@@ -45,17 +46,19 @@ def deposer(lot: str, nom: str, flux, taille: int) -> dict:
     effet ; un fichier différent de même nom est refusé."""
     racine = dossier_depot()
     if racine is None:
-        raise ValueError("le dépôt de fichiers n'est pas disponible sur cette installation")
-    lot, nom = nom_sur(lot, "nom du lot"), nom_sur(nom, "nom de fichier")
+        raise ValueError(Texte("srv.depot.indisponible", "le dépôt de fichiers n'est pas disponible sur cette installation"))
+    lot = nom_sur(lot, Texte("srv.depot.quoi_lot", "nom du lot"))
+    nom = nom_sur(nom, Texte("srv.depot.quoi_fichier", "nom de fichier"))
     if Path(nom).suffix.lower() not in EXTENSIONS:
-        raise ValueError(f"{nom} : format non reconnu ({', '.join(sorted(EXTENSIONS))})")
+        raise ValueError(Texte("srv.depot.format", "{nom} : format non reconnu ({formats})", nom=nom,
+                               formats=", ".join(sorted(EXTENSIONS))))
     if not 0 < taille <= TAILLE_MAX:
-        raise ValueError(f"{nom} : fichier vide ou de plus de {TAILLE_MAX // 1024 ** 3} Go")
+        raise ValueError(Texte("srv.depot.taille", "{nom} : fichier vide ou de plus de {max} Go", nom=nom, max=TAILLE_MAX // 1024 ** 3))
     if shutil.disk_usage(racine).free - taille < RESERVE:
-        raise ValueError("pas assez de place libre sur le disque des données")
+        raise ValueError(Texte("srv.depot.disque", "pas assez de place libre sur le disque des données"))
     dossier = racine / lot
     if dossier.is_symlink():
-        raise ValueError(f"nom du lot refusé : {lot!r} est un lien")
+        raise ValueError(Texte("srv.depot.lien", "nom du lot refusé : {lot} est un lien", lot=repr(lot)))
     dossier.mkdir(exist_ok=True)
     dest = dossier / nom
     temp = dossier / f".{secrets.token_hex(8)}.part"          # caché : l'inventaire l'ignore
@@ -65,13 +68,14 @@ def deposer(lot: str, nom: str, flux, taille: int) -> dict:
             while reste:
                 bloc = flux.read(min(reste, 1 << 20))
                 if not bloc:
-                    raise ValueError(f"{nom} : envoi interrompu")
+                    raise ValueError(Texte("srv.depot.interrompu", "{nom} : envoi interrompu", nom=nom))
                 h.write(bloc)
                 reste -= len(bloc)
         with _verrou:
             if dest.exists():
                 if not filecmp.cmp(temp, dest, shallow=False):
-                    raise ValueError(f"{nom} : un fichier différent porte déjà ce nom dans le lot {lot}")
+                    raise ValueError(Texte("srv.depot.doublon", "{nom} : un fichier différent porte déjà ce nom dans le lot {lot}",
+                                       nom=nom, lot=lot))
                 deja = True
             else:
                 os.replace(temp, dest)
@@ -107,7 +111,7 @@ def enregistrer_termes(texte: str) -> dict:
     """Valide (terme trop court : refus avec son numéro de ligne) puis écrit la liste ; une liste vide l'efface sans supprimer
     le fichier. Rend le nombre de termes."""
     if not isinstance(texte, str):
-        raise ValueError("termes : texte attendu")
+        raise ValueError(Texte("srv.termes.texte", "termes : texte attendu"))
     f = chemin_termes()
     f.parent.mkdir(parents=True, exist_ok=True)
     temp = f.with_name(f.name + ".nouveau")
@@ -158,7 +162,7 @@ def enregistrer_reglages(d: dict) -> dict:
         else:
             ok = type(v) is type(m)
         if not ok:
-            raise ValueError(f"réglage {cle} : valeur refusée {v!r}")
+            raise ValueError(Texte("srv.reglage_refuse", "réglage {cle} : valeur refusée {valeur}", cle=cle, valeur=repr(v)))
         out[cle] = v
     f = chemin_reglages()
     f.parent.mkdir(parents=True, exist_ok=True)

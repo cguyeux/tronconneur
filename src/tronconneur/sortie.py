@@ -20,6 +20,7 @@ from datetime import datetime
 from pathlib import Path
 
 from .langues import libelle
+from .textes import Texte
 
 VERSION_MANIFESTE = 1
 _VERROU = threading.RLock()
@@ -181,15 +182,15 @@ def appliquer_decision(cible: Path, nom: str, decision: str, auteur: str = "") -
     `annuler` : retour dans <langue>/anonymise/. Déplacements seulement, idempotent. Seuls les tronçons jugés
     anonymisés par l'outil se valident."""
     if decision not in ("valide", "invalide", "annuler"):
-        raise ValueError(f"décision inconnue : {decision}")
+        raise ValueError(Texte("srv.decision_inconnue", "décision inconnue : {decision}", decision=decision))
     cible = Path(cible)
     with _VERROU:
         man = lire_manifeste(cible)
         t = next((t for t in man["troncons"] if t["nom"] == nom), None)
         if t is None:
-            raise KeyError(f"tronçon inconnu : {nom}")
+            raise KeyError(Texte("srv.troncon_inconnu", "tronçon inconnu : {nom}", nom=nom))
         if t["statut"] != "anonymise":
-            raise ValueError("seuls les tronçons jugés anonymisés se valident")
+            raise ValueError(Texte("srv.valider_ecarte", "seuls les tronçons jugés anonymisés se valident"))
         nouveau = None if decision == "annuler" else decision
         if t.get("validation") == nouveau:
             return t
@@ -212,17 +213,17 @@ def appliquer_controle(cible: Path, nom: str, decision: str, motif: str = "", au
     `controle` du manifeste et dans `controle.jsonl`. `motif` (vocabulaire de MOTIFS_INVALIDATION) ne vaut que pour
     `avec_identifiant`."""
     if decision not in ("sans_identifiant", "avec_identifiant", "annuler"):
-        raise ValueError(f"décision de contrôle inconnue : {decision}")
+        raise ValueError(Texte("srv.controle_inconnu", "décision de contrôle inconnue : {decision}", decision=decision))
     if motif and (decision != "avec_identifiant" or motif not in MOTIFS_INVALIDATION):
-        raise ValueError("motif de contrôle inconnu, ou sans objet hors « avec_identifiant »")
+        raise ValueError(Texte("srv.controle_motif", "motif de contrôle inconnu, ou sans objet hors « avec_identifiant »"))
     cible = Path(cible)
     with _VERROU:
         man = lire_manifeste(cible)
         t = next((t for t in man["troncons"] if t["nom"] == nom), None)
         if t is None:
-            raise KeyError(f"tronçon inconnu : {nom}")
+            raise KeyError(Texte("srv.troncon_inconnu", "tronçon inconnu : {nom}", nom=nom))
         if t["statut"] == "anonymise":
-            raise ValueError("un tronçon retenu se valide ; le contrôle ne vaut que pour un tronçon écarté")
+            raise ValueError(Texte("srv.controle_retenu", "un tronçon retenu se valide ; le contrôle ne vaut que pour un tronçon écarté"))
         if decision == "annuler":
             t.pop("controle", None)
             t.pop("motif_controle", None)
@@ -259,20 +260,21 @@ def appliquer_repechage(cible: Path, nom: str, decision: str, auteur: str) -> di
     Déplacements seulement, réversible. Les classes C (règle) et D (plusieurs entités) ne se repêchent pas ; un tronçon
     retenu se valide par `appliquer_decision`. L'auteur est obligatoire : sans lui, pas de deuxième oreille."""
     if decision not in ("sans_identifiant", "avec_identifiant", "annuler"):
-        raise ValueError(f"décision de repêchage inconnue : {decision}")
+        raise ValueError(Texte("srv.repechage_inconnu", "décision de repêchage inconnue : {decision}", decision=decision))
     cle = _cle_auteur(auteur)
     if not cle:
-        raise ValueError("le repêchage exige le nom de l'écouteur : deux écouteurs distincts sont nécessaires")
+        raise ValueError(Texte("srv.repechage_nom", "le repêchage exige le nom de l'écouteur : deux écouteurs distincts sont nécessaires"))
     cible = Path(cible)
     with _VERROU:
         man = lire_manifeste(cible)
         t = next((t for t in man["troncons"] if t["nom"] == nom), None)
         if t is None:
-            raise KeyError(f"tronçon inconnu : {nom}")
+            raise KeyError(Texte("srv.troncon_inconnu", "tronçon inconnu : {nom}", nom=nom))
         if t["statut"] == "anonymise":
-            raise ValueError("un tronçon retenu se valide ; le repêchage ne vaut que pour un tronçon écarté")
+            raise ValueError(Texte("srv.repechage_retenu", "un tronçon retenu se valide ; le repêchage ne vaut que pour un tronçon écarté"))
         if t.get("classe_ecart") not in CLASSES_REPECHABLES:
-            raise ValueError("seuls les tronçons écartés sans entité (A) ou avec une seule entité « personne » (B) se repêchent")
+            raise ValueError(Texte("srv.repechage_classe",
+                                   "seuls les tronçons écartés sans entité (A) ou avec une seule entité « personne » (B) se repêchent"))
         votes = t.setdefault("repechage", {})
         if decision == "annuler":
             votes.pop(cle, None)
@@ -304,15 +306,15 @@ def poser_motif(cible: Path, nom: str, motif: str, auteur: str = "") -> dict:
     """Motif d'un tronçon invalidé (clé `motif_invalidation` du manifeste, ligne `motif` dans `validation.jsonl`).
     `""` l'efface. Un tronçon non invalidé n'en reçoit pas."""
     if motif and motif not in MOTIFS_INVALIDATION:
-        raise ValueError(f"motif inconnu : {motif}")
+        raise ValueError(Texte("srv.motif_inconnu", "motif inconnu : {motif}", motif=motif))
     cible = Path(cible)
     with _VERROU:
         man = lire_manifeste(cible)
         t = next((t for t in man["troncons"] if t["nom"] == nom), None)
         if t is None:
-            raise KeyError(f"tronçon inconnu : {nom}")
+            raise KeyError(Texte("srv.troncon_inconnu", "tronçon inconnu : {nom}", nom=nom))
         if t.get("validation") != "invalide":
-            raise ValueError("seul un tronçon invalidé reçoit un motif")
+            raise ValueError(Texte("srv.motif_non_invalide", "seul un tronçon invalidé reçoit un motif"))
         if (t.get("motif_invalidation") or "") == motif:
             return t
         if motif:

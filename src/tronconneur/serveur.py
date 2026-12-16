@@ -26,10 +26,16 @@ from . import __version__, catalogue, depot, langues
 from .audio import EXTENSIONS
 from .identifiants import CATEGORIES, CATEGORIES_OBLIGATOIRES, DEFAUT as CATEGORIES_DEFAUT
 from .pipeline import Config, Etat, Pipeline
+from .textes import Texte, de_exception, structure
 from .sortie import (CLASSES_REPECHABLES, MOTIFS_INVALIDATION, appliquer_controle, appliquer_decision, appliquer_repechage,
                      lire_manifeste, poser_motif, relatif_troncon)
 
 WEB = Path(__file__).resolve().parent / "web"
+
+
+def _racine(nom: Texte, chemin: str) -> dict:
+    """Point de départ au nom traduisible ; les autres portent le nom réel d'un dossier."""
+    return {"nom": nom, "chemin": chemin, "i18n": structure(nom)}
 
 
 def racines() -> list[dict]:
@@ -39,14 +45,14 @@ def racines() -> list[dict]:
     if fixes:
         return [{"nom": p, "chemin": p} for p in fixes.split(os.pathsep) if os.path.isdir(p)]
     home = Path.home()
-    out = [{"nom": "Dossier personnel", "chemin": str(home)}]
+    out = [_racine(Texte("srv.racine.personnel", "Dossier personnel"), str(home))]
     for n in ("Bureau", "Desktop", "Documents", "Téléchargements", "Downloads"):
         if (home / n).is_dir():
             out.append({"nom": n, "chemin": str(home / n)})
     if sys.platform == "win32":
         for lettre in string.ascii_uppercase:
             if os.path.exists(f"{lettre}:\\"):
-                out.append({"nom": f"Lecteur {lettre}:", "chemin": f"{lettre}:\\"})
+                out.append(_racine(Texte("srv.racine.lecteur", "Lecteur {lettre}:", lettre=lettre), f"{lettre}:\\"))
     elif sys.platform == "darwin":
         out.append({"nom": "Volumes", "chemin": "/Volumes"})
     else:
@@ -59,7 +65,7 @@ def racines() -> list[dict]:
 def lister_dossier(chemin: str) -> dict:
     p = Path(chemin).expanduser()
     if not p.is_dir():
-        raise ValueError(f"pas un répertoire : {p}")
+        raise ValueError(Texte("srv.pas_un_repertoire", "pas un répertoire : {chemin}", chemin=p))
     dossiers, n_audio = [], 0
     try:
         for e in sorted(p.iterdir(), key=lambda e: e.name.casefold()):
@@ -73,7 +79,7 @@ def lister_dossier(chemin: str) -> dict:
             except OSError:
                 continue
     except PermissionError:
-        raise ValueError(f"accès refusé : {p}")
+        raise ValueError(Texte("srv.acces_refuse_chemin", "accès refusé : {chemin}", chemin=p))
     parent = str(p.parent) if p.parent != p else None
     return {"chemin": str(p.resolve()), "parent": parent, "dossiers": dossiers, "n_audio": n_audio,
             "existe_manifeste": (p / "manifeste.json").exists()}
@@ -100,7 +106,7 @@ class Application:
                 for rang, o in enumerate(catalogue.options(e, m), start=1):
                     ok, motif = catalogue.option_disponible(o)
                     opts.append({"id": o.id, "libelle": o.libelle, "rang": rang, "dispo": ok, "motif": motif,
-                                 "note": o.note})
+                                 "motif_i18n": structure(motif), "note": o.note})
                     if ok and e not in defauts[m]:
                         defauts[m][e] = o.id
                 etapes[e][m] = opts
@@ -108,10 +114,10 @@ class Application:
         for pr in catalogue.PROFILS:
             ok, motif = catalogue.profil_disponible(pr)
             profils.append({"id": pr.id, "libelle": pr.libelle, "materiel": pr.materiel, "note": pr.note,
-                            "dispo": ok, "motif": motif, "reglages": pr.reglages()})
+                            "dispo": ok, "motif": motif, "motif_i18n": structure(motif), "reglages": pr.reglages()})
         return {"version": __version__, "plateforme": sys.platform,
                 "profils": profils, "profil_conseille": catalogue.profil_conseille(), "materiel": catalogue.materiel(),
-                "modes": {"portable": {"dispo": True, "motif": "processeur"}, "gpu": {"dispo": gpu_ok, "motif": gpu_motif}},
+                "modes": {"portable": {"dispo": True, "motif": "processeur"}, "gpu": {"dispo": gpu_ok, "motif": gpu_motif, "motif_i18n": structure(gpu_motif)}},
                 "etapes": etapes, "defauts": defauts, "langues": langues.LANGUES, "langues_defaut": langues.DEFAUT,
                 "categories": CATEGORIES, "categories_defaut": CATEGORIES_DEFAUT,
                 "categories_obligatoires": list(CATEGORIES_OBLIGATOIRES),
@@ -124,10 +130,10 @@ class Application:
 
     def lancer(self, d: dict) -> dict:
         if self.fil is not None and self.fil.is_alive():
-            raise RuntimeError("un traitement est déjà en cours")
+            raise RuntimeError(Texte("srv.deja_en_cours", "un traitement est déjà en cours"))
         noms = {f.name for f in fields(Config)}
         if not isinstance(d.get("source"), str) or not isinstance(d.get("cible"), str):
-            raise ValueError("source et cible : chemins attendus")
+            raise ValueError(Texte("srv.chemins_attendus", "source et cible : chemins attendus"))
         # la liste de termes du site est celle de l'administrateur : jamais un chemin envoyé par le navigateur (P1.38)
         cfg = Config(**{k: v for k, v in d.items() if k in noms and k != "fichier_termes"},
                      fichier_termes=depot.fichier_termes_actif())
@@ -206,7 +212,9 @@ def fabriquer_handler(app: Application, port_ref: dict):
             self.wfile.write(b)
 
         def _erreur(self, code, msg):
-            self._json({"erreur": msg}, code)
+            """`msg` : un texte, ou l'exception dont le message s'affiche (traduisible s'il est un `Texte`)."""
+            i18n = de_exception(msg) if isinstance(msg, BaseException) else structure(msg) if isinstance(msg, Texte) else None
+            self._json({"erreur": str(msg)} | ({"i18n": i18n} if i18n else {}), code)
 
         def _hote_ok(self) -> bool:
             h = (self.headers.get("Host") or "").split(":")[0]
@@ -255,7 +263,7 @@ def fabriquer_handler(app: Application, port_ref: dict):
             rel = (q.get("f") or [""])[0]
             f = (cible / rel).resolve()
             if not (cible / "manifeste.json").exists() or cible not in f.parents or not f.is_file():
-                return self._erreur(404, "fichier audio introuvable")
+                return self._erreur(404, Texte("srv.audio_introuvable", "fichier audio introuvable"))
             taille = f.stat().st_size
             debut, fin = 0, taille - 1
             plage = self.headers.get("Range")
@@ -282,7 +290,7 @@ def fabriquer_handler(app: Application, port_ref: dict):
             u = urlparse(self.path)
             q = parse_qs(u.query)
             if not self._hote_ok():
-                return self._erreur(403, "hôte refusé")
+                return self._erreur(403, Texte("srv.hote_refuse", "hôte refusé"))
             if u.path == "/":
                 self.send_response(302)
                 self.send_header("Location", f"/lancement.html?t={app.jeton}")
@@ -291,7 +299,7 @@ def fabriquer_handler(app: Application, port_ref: dict):
             if not (u.path.startswith("/api/") or u.path == "/audio"):
                 return self._statique(u.path)
             if not self._jeton_ok(q):
-                return self._erreur(403, "jeton absent ou invalide : rouvrir l'adresse affichée au lancement")
+                return self._erreur(403, Texte("srv.jeton", "jeton absent ou invalide : rouvrir l'adresse affichée au lancement"))
             try:
                 if u.path == "/api/catalogue":
                     return self._json(app.catalogue())
@@ -306,15 +314,15 @@ def fabriquer_handler(app: Application, port_ref: dict):
                     return self._json(app.troncons((q.get("cible") or [""])[0]))
                 if u.path == "/audio":
                     return self._audio(q)
-                return self._erreur(404, "route inconnue")
+                return self._erreur(404, Texte("srv.route_inconnue", "route inconnue"))
             except (ValueError, KeyError, OSError, RuntimeError, TypeError) as e:
-                return self._erreur(400, str(e))
+                return self._erreur(400, e)
 
         def do_POST(self):
             u = urlparse(self.path)
             q = parse_qs(u.query)
             if not self._hote_ok() or not self._jeton_ok(q):
-                return self._erreur(403, "accès refusé")
+                return self._erreur(403, Texte("srv.acces_refuse", "accès refusé"))
             try:
                 if u.path == "/api/deposer":                # corps brut (le fichier), lu au fil de l'eau
                     return self._deposer(q)
@@ -327,7 +335,7 @@ def fabriquer_handler(app: Application, port_ref: dict):
                     return self._json(app.lancer(d))
                 if u.path == "/api/arreter":
                     app.etat.maj(arreter=True)
-                    app.etat.log("arrêt demandé : fin de l'élément en cours")
+                    app.etat.log(Texte("srv.log.arret_demande", "arrêt demandé : fin de l'élément en cours"))
                     return self._json({"ok": True})
                 if u.path == "/api/decision":
                     t = appliquer_decision(Path(d["cible"]), d["nom"], d["decision"], d.get("auteur", ""))
@@ -351,9 +359,9 @@ def fabriquer_handler(app: Application, port_ref: dict):
                     return self._json({k: b[k] for k in ("n_troncons_valides", "n_enregistrements", "n_fusionnes", "refus",
                                                           "duree_troncons_s", "duree_enregistrements_s")}
                                       | {"n_frontieres": len(b["frontieres_suspectes"]), "dossier": "consolide/"})
-                return self._erreur(404, "route inconnue")
+                return self._erreur(404, Texte("srv.route_inconnue", "route inconnue"))
             except (ValueError, KeyError, OSError, RuntimeError, TypeError) as e:
-                return self._erreur(400, str(e))
+                return self._erreur(400, e)
 
     return Handler
 

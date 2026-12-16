@@ -53,6 +53,9 @@ déplacement les tronçons validés, avec un `README.md` sans chemin source.
 
 ## Développement
 
+Texte de l'interface : ajouter la clé dans les quatre fichiers `web/i18n/*.json`, puis l'appeler par `data-i18n="…"` (HTML),
+`ref("…")` (JavaScript) ou `Texte("srv.…", "modèle français")` (message du serveur) ; `tests/test_i18n.py` contrôle l'ensemble.
+
 ```
 uv sync
 uv run pytest

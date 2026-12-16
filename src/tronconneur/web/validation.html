@@ -3,42 +3,44 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Validation des tronçons</title>
+<title data-i18n="ui.val.titre_page"></title>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <header>
-  <h1>Validation des tronçons anonymisés</h1>
+  <h1 data-i18n="ui.val.titre"></h1>
   <span class="sous" id="cible"></span>
-  <a class="sous" href="#" id="retour-lancement">Nouveau traitement</a>
+  <a class="sous" href="#" id="retour-lancement" data-i18n="ui.val.nouveau"></a>
+  <select id="langue-ui" class="langue a-droite" data-i18n-attr="aria-label:ui.langue title:ui.langue"></select>
 </header>
 <main>
   <section class="carte">
     <div class="chiffres">
-      <div><span class="note">À écouter</span><b id="n-attente">–</b></div>
-      <div><span class="note">Validés</span><b id="n-valides">–</b></div>
-      <div><span class="note">Invalidés</span><b id="n-invalides">–</b></div>
-      <div><span class="note">Durée validée</span><b id="d-valides">–</b></div>
-      <div><span class="note">Écartés par l'outil</span><b id="n-ecartes">–</b></div>
+      <div><span class="note" data-i18n="ui.val.a_ecouter"></span><b id="n-attente">–</b></div>
+      <div><span class="note" data-i18n="ui.val.valides"></span><b id="n-valides">–</b></div>
+      <div><span class="note" data-i18n="ui.val.invalides"></span><b id="n-invalides">–</b></div>
+      <div><span class="note" data-i18n="ui.val.duree_validee"></span><b id="d-valides">–</b></div>
+      <div><span class="note" data-i18n="ui.val.ecartes"></span><b id="n-ecartes">–</b></div>
     </div>
-    <p class="note">Écoutez chaque tronçon. <b>Valide</b> : aucune information qui permettrait de reconnaître une personne ou un lieu précis ; le tronçon bascule dans <code id="dossier-final">final/</code>. <b>Invalide</b> : le tronçon contient un risque de désanonymisation (nom, adresse, numéro, détail reconnaissable…) ; il bascule dans <code>rejete/</code>. Une décision peut être annulée.</p>
-    <p class="note"><b>Repêchage.</b> Dans l'onglet des écartés, un tronçon que l'outil a écarté sans aucune entité détectée, ou avec une seule entité « personne », peut être repêché : il entre dans <code>final/</code> quand deux écouteurs distincts (noms différents, indiqués ci-dessous) l'ont jugé sans identifiant ; un seul avis « avec identifiant » le maintient écarté. Chaque avis se retire. L'outil ne peut pas vérifier l'identité : les deux écoutes doivent venir de deux personnes réelles, qui écoutent chacune pour elle-même, et chacune garde toujours le même nom d'une séance à l'autre.</p>
-    <p class="raccourcis"><kbd>Espace</kbd> écouter ou mettre en pause · <kbd>V</kbd> valide · <kbd>I</kbd> invalide · <kbd>U</kbd> annuler · <kbd>↓</kbd> <kbd>↑</kbd> tronçon suivant ou précédent ·
-      <label class="choix">votre nom (repêchage) <input type="text" id="ecouteur" size="14" autocomplete="off"></label>
-      <label class="choix"><input type="checkbox" id="auto" checked> lecture automatique du suivant</label>
-      <label class="choix"><input type="checkbox" id="seulement-attente"> n'afficher que ceux à écouter</label></p>
+    <p class="note" data-i18n-html="ui.val.consigne"></p>
+    <p class="note" data-i18n-html="ui.val.repechage"></p>
+    <p class="raccourcis"><kbd data-i18n="ui.val.espace"></kbd> <span data-i18n="ui.val.raccourci_ecouter"></span> · <kbd>V</kbd> <span data-i18n="ui.val.raccourci_valide"></span> · <kbd>I</kbd> <span data-i18n="ui.val.raccourci_invalide"></span> · <kbd>U</kbd> <span data-i18n="ui.val.raccourci_annuler"></span> · <kbd>↓</kbd> <kbd>↑</kbd> <span data-i18n="ui.val.raccourci_suivant"></span> ·
+      <label class="choix"><span data-i18n="ui.val.nom"></span> <input type="text" id="ecouteur" size="14" autocomplete="off"></label>
+      <label class="choix"><input type="checkbox" id="auto" checked> <span data-i18n="ui.val.auto"></span></label>
+      <label class="choix"><input type="checkbox" id="seulement-attente"> <span data-i18n="ui.val.seulement_attente"></span></label></p>
   </section>
   <section class="carte">
     <details>
-      <summary><b>Corpus consolidé</b> : des enregistrements plus longs, une fois la validation terminée</summary>
-      <p class="note">Quand un tronçon a été écarté entre deux tronçons validés, ceux-ci restent courts. Le corpus consolidé refusionne les tronçons <b>validés</b> qui se suivent dans l'appel (A+B d'un côté, D+E+F de l'autre), en recoupant l'enregistrement d'origine plutôt qu'en recollant les fichiers, et seulement si l'écart entre eux ne contient pas de parole et si le texte joint ne révèle aucun identifiant. Résultat dans <code>consolide/</code>, à côté de <code>final/</code>, qui reste inchangé. Peut être relancé après de nouvelles validations.</p>
-      <p><button id="consolider" type="button">Produire le corpus consolidé</button> <span class="note" id="consolide-etat"></span></p>
+      <summary data-i18n-html="ui.val.conso_titre"></summary>
+      <p class="note" data-i18n-html="ui.val.conso_note"></p>
+      <p><button id="consolider" type="button" data-i18n="ui.val.conso_produire"></button> <span class="note" id="consolide-etat"></span></p>
     </details>
   </section>
   <div class="onglets" id="onglets"></div>
   <div class="erreur" id="erreur" hidden></div>
   <div id="liste"></div>
 </main>
+<script src="i18n.js"></script>
 <script src="commun.js"></script>
 <script src="validation.js"></script>
 </body>

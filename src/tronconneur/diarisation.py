@@ -10,6 +10,8 @@ from pathlib import Path
 
 import numpy as np
 
+from .textes import Texte
+
 
 @dataclass(frozen=True)
 class Tour:
@@ -32,12 +34,12 @@ class Diariseur:
             clustering=sherpa_onnx.FastClusteringConfig(num_clusters=-1, threshold=seuil),
             min_duration_on=0.3, min_duration_off=0.5)
         if not cfg.validate():
-            raise RuntimeError("configuration de diarisation invalide (modèles absents ?)")
+            raise RuntimeError(Texte("srv.diar.config", "configuration de diarisation invalide (modèles absents ?)"))
         self.sd = sherpa_onnx.OfflineSpeakerDiarization(cfg)
         self.sample_rate = self.sd.sample_rate
 
     def tours(self, x16k: np.ndarray) -> list[Tour]:
         if self.sample_rate != 16000:                                    # pragma: no cover - modèles 16 kHz
-            raise RuntimeError(f"le modèle de segmentation attend {self.sample_rate} Hz")
+            raise RuntimeError(Texte("srv.diar.hz", "le modèle de segmentation attend {hz} Hz", hz=self.sample_rate))
         res = self.sd.process(np.ascontiguousarray(x16k, dtype=np.float32)).sort_by_start_time()
         return [Tour(round(r.start, 3), round(r.end, 3), int(r.speaker)) for r in res]

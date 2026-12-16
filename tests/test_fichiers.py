@@ -186,7 +186,7 @@ def test_serveur_audio_range_et_confinement(serveur, tmp_path):
 def test_serveur_statique_confine(serveur):
     base, _ = serveur
     st, corps, _ = _get(base + "/lancement.html")
-    assert st == 200 and b"Go" in corps
+    assert st == 200 and b'id="go"' in corps
     with pytest.raises(urllib.error.HTTPError):
         _get(base + "/../serveur.py")
 
