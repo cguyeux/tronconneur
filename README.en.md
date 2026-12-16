@@ -1,6 +1,6 @@
 # Emergency call segmenter: installation and user guide
 
-*Version française : [README.md](README.md)*
+*Version française : [README.md](README.md). Versão portuguesa: [README.pt.md](README.pt.md)*
 
 This tool builds a working corpus with identifiers removed from recordings of emergency calls. It recognises the
 language of each call, cuts it into segments about one sentence long, transcribes each segment, sets aside every segment
@@ -18,7 +18,8 @@ trials by operators, not yet for production use.
 
 - The web pages are available in **English, Portuguese, Spanish and French** (list at the top of each page). The
   Portuguese and Spanish wording has not yet been reviewed by a native speaker: corrections are welcome.
-- The installation script `install.sh` prints its messages **in French**. The main ones are translated below.
+- The installation script `install.sh` prints its messages in French, English or Portuguese. It follows the language of
+  the system (French when none is set); `sudo LANGUE=en sh install.sh` forces English.
 - Call languages handled: French, English, German, Spanish, Polish, Russian, Italian, Arabic and Portuguese.
   **Portuguese has only been tried on six sentences of read public speech** (Brazilian Portuguese, FLEURS corpus,
   converted to telephone quality). No emergency call and no European accent has been tried, and the share of identifiers
@@ -58,7 +59,7 @@ cat tronconneur-0.3.0a9.tar.gz.part* > tronconneur-0.3.0a9.tar.gz
 sudo IMAGE_FICHIER=tronconneur-0.3.0a9.tar.gz sh install.sh
 ```
 
-### Script commands, settings and messages
+### Script commands and settings
 
 | Command | Effect |
 |---|---|
@@ -70,19 +71,8 @@ sudo IMAGE_FICHIER=tronconneur-0.3.0a9.tar.gz sh install.sh
 | `sudo sh install.sh diagnostic` | describe the machine and the tool, without changing anything |
 
 Variables to put before the command: `DONNEES` (data folder, default `/srv/tronconneur`), `PORT` (default 8765),
-`ADRESSE` (server address on which the port is published, see Security), `VERSION`, `IMAGE_FICHIER`.
-
-| Message | Meaning |
-|---|---|
-| `téléchargement de …` | downloading |
-| `empreintes vérifiées` | checksums verified |
-| `empreintes SHA256 fausses : téléchargement corrompu` | wrong checksums: the download is corrupted, run it again |
-| `chargement de l'image dans Docker (quelques minutes)…` | loading the image into Docker (a few minutes) |
-| `moins de 3 Go libres dans …` | less than 3 GB free: free some space or set `DONNEES` to a larger disk |
-| `Docker est installé mais inaccessible` | run the script with `sudo` |
-| `conteneur … démarré sur le port …` | container started on port … |
-| `Lien à donner aux opérateurs` | link to give to the operators |
-| `ERREUR : …` | error |
+`ADRESSE` (server address on which the port is published, see Security), `VERSION`, `IMAGE_FICHIER`, `LANGUE`
+(`fr`, `en` or `pt`).
 
 ## For operators
 

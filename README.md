@@ -1,6 +1,6 @@
 # Tronçonneur d'appels d'urgence
 
-*English installation and user guide: [README.en.md](README.en.md)*
+*English installation and user guide: [README.en.md](README.en.md). Guia em português: [README.pt.md](README.pt.md)*
 
 Outil pour constituer, à partir d'enregistrements d'appels d'urgence, un corpus de travail désensibilisé : il reconnaît
 la langue de chaque appel, le découpe en tronçons de la taille d'une phrase, transcrit chaque tronçon, met de côté tout
@@ -44,7 +44,8 @@ Autres commandes : `install.sh etat`, `install.sh diagnostic`, `install.sh arret
 indiquée par la variable `VERSION`). Variables modifiables avant la commande : `DONNEES` (dossier de données, défaut
 `/srv/tronconneur`), `PORT` (défaut 8765), `ADRESSE` (adresse du serveur sur laquelle publier le port, voir Sécurité),
 `VERSION`, `IMAGE_FICHIER` (installer depuis un fichier d'image déjà téléchargé, pour un serveur sans Internet),
-`GITHUB_TOKEN` (si ce dépôt est privé).
+`GITHUB_TOKEN` (si ce dépôt est privé), `LANGUE` (`fr`, `en` ou `pt`, langue des messages du script ; sans elle, celle du
+système, français si aucune n'est réglée).
 
 Espace disque : l'image occupe 3,3 Go, ou le double (6,6 Go) sur un Docker récent qui garde aussi les couches
 compressées (magasin d'images containerd) ; le téléchargement passe en plus par un dossier temporaire de 2,4 Go, créé

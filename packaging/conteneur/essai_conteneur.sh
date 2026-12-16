@@ -21,6 +21,8 @@ echo "durée : $(( $(date +%s) - debut )) s"
 echo "== 3. serveur, jeton fixe, sondé depuis l'intérieur du conteneur (aucun réseau)"
 NOM=tronc_essai_$$
 docker run -d --rm --name "$NOM" --network none -e TRONCONNEUR_JETON=jeton-essai -v "$W:/donnees" "$IMG" >/dev/null
+trap 'docker stop "$NOM" >/dev/null 2>&1 || true' EXIT     # un contrôle qui échoue ne laisse pas le conteneur tourner
+trap 'exit 130' INT HUP TERM
 for i in $(seq 1 30); do docker logs "$NOM" 2>&1 | grep -q "?t=" && break; sleep 1; done
 cat > "$W/sonde.py" <<'PY'
 import json, urllib.request, urllib.error, urllib.parse
@@ -40,9 +42,12 @@ print("racines du sélecteur :", [x["chemin"] for x in r["racines"]])
 t = json.load(urllib.request.urlopen(b + "/api/troncons?t=jeton-essai&cible=/donnees/cible/essai"))["troncons"]
 an = [x for x in t if x["statut"] == "anonymise"]
 print("tronçons servis :", len(t), "anonymisés :", len(an))
-f = urllib.parse.quote(an[0]["fichier"])
-req = urllib.request.Request(b + f"/audio?t=jeton-essai&cible=/donnees/cible/essai&f={f}", headers={"Range": "bytes=0-99"})
-print("audio plage 0-99 :", urllib.request.urlopen(req).status)
+if not an:
+    print("audio plage 0-99 : NON VÉRIFIÉ (aucun tronçon retenu, changer les appels d'essai)")
+else:
+    f = urllib.parse.quote(an[0]["fichier"])
+    req = urllib.request.Request(b + f"/audio?t=jeton-essai&cible=/donnees/cible/essai&f={f}", headers={"Range": "bytes=0-99"})
+    print("audio plage 0-99 :", urllib.request.urlopen(req).status)
 PY
 docker cp "$W/sonde.py" "$NOM:/tmp/sonde.py"
 docker exec "$NOM" /opt/tronconneur/python/bin/python3 /tmp/sonde.py

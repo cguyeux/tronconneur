@@ -268,3 +268,27 @@ def test_diagnostic_aboutit_quand_rien_n_est_installe(banc):
     assert r.returncode == 0, r.stdout + r.stderr
     assert "n'existe pas" in r.stdout and "démon inaccessible" in r.stdout
     assert not banc.donnees.exists()
+
+
+@pytest.mark.parametrize("reglages,attendu", [
+    ({}, "empreintes vérifiées"),                                              # LC_ALL=C du banc : français
+    ({"LC_ALL": "fr_CH.UTF-8"}, "empreintes vérifiées"),
+    ({"LC_ALL": "en_GB.UTF-8"}, "checksums verified"),
+    ({"LC_ALL": "es_ES.UTF-8"}, "checksums verified"),                        # pas de messages espagnols : anglais
+    ({"LC_ALL": "", "LC_MESSAGES": "", "LANG": "pt_PT.UTF-8"}, "somas de verificação confirmadas"),
+    ({"LC_ALL": "fr_FR.UTF-8", "LANGUE": "pt"}, "somas de verificação confirmadas"),     # LANGUE l'emporte
+], ids=["sans_langue", "fr", "en", "es", "lang_pt", "langue_impose_pt"])
+def test_langue_des_messages(banc, reglages, attendu):
+    r = banc.lancer(GITHUB_TOKEN="ghp_essai", **reglages)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert attendu in r.stdout, r.stdout
+
+
+@pytest.mark.parametrize("langue,erreur,fin", [("en", "ERROR: wrong SHA256 checksums", "=== end of diagnostic ==="),
+                                              ("pt", "ERRO: somas SHA256 erradas", "=== fim do diagnóstico ===")])
+def test_erreur_et_diagnostic_traduits(banc, langue, erreur, fin):
+    (banc.depot / f"tronconneur-{VERSION}.tar.gz.partab").write_bytes(b"corrompu")
+    r = banc.lancer(GITHUB_TOKEN="ghp_essai", LANGUE=langue)
+    assert r.returncode == 1 and erreur in r.stderr and banc.restes() == []
+    r = banc.lancer("diagnostic", LANGUE=langue)
+    assert r.returncode == 0 and fin in r.stdout, r.stdout + r.stderr
